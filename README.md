@@ -55,7 +55,7 @@ map rendering, and an upload (sync) engine.
 | React Native | **0.81+** with New Architecture enabled | Developed and verified against RN **0.87** |
 | Node | 22+ | Needed for the iOS framework fetch on install |
 | iOS | **17.0** | The vendored XCFrameworks target `arm64-apple-ios17.0` and are not weak-linked |
-| Xcode / CocoaPods | Xcode 26+, CocoaPods 1.15+ | |
+| Xcode / CocoaPods | **Xcode 27.1+** (Swift 6.4), CocoaPods 1.15+ | The pinned iOS SDK is built with Swift 6.4; an older Xcode cannot read its module interfaces |
 | Android | **minSdk 26**, **compileSdk 36**, target 36 | The config plugin raises `minSdkVersion`/`compileSdkVersion` for you; it never lowers them |
 | Kotlin | **2.0+** (verified: 2.1.20) | React Native's own pin is enough — no override needed |
 | AGP | **8.x+** (verified: 8.11) | |
@@ -340,7 +340,7 @@ Tracker is licensed software. Read the enforcement table below before you build 
 
 ### Getting a licence
 
-Buy one at **<https://sdk.fieldtrack360.com/>**. Plans and prices live there; two things about a key change how you wire this
+Buy one at **<https://sdk.tracksdkhub.com/>**. Plans and prices live there; two things about a key change how you wire this
 package up:
 
 - **One key covers both platforms**, so you supply exactly one token — which is why there is a single `license` field.
@@ -369,7 +369,7 @@ wins over a stale one left on disk.
 
 > **Token prefix.** Tokens are currently issued with a **`TRACKIT-`** prefix. If a token you were
 > issued starts with anything else, check it against what
-> [the licence portal](https://sdk.fieldtrack360.com/) gave you before you cut a release.
+> [the licence portal](https://sdk.tracksdkhub.com/) gave you before you cut a release.
 
 ### What actually gets enforced
 
@@ -503,7 +503,10 @@ Initialization is **two-phase**:
 | A — launch hook | Native. `TrackerLaunch.ready()` (iOS, **required**) / `TrackerLaunch.ready(context)` (Android, optional) | Registers `BGTaskScheduler` handlers inside the launch window (iOS); restores filter state at `onCreate` timing (Android). Uses bundled/default config. |
 | B — JS ready | `await Tracker.ready(config?)` | Applies your real `TrackerConfig`, verifies the licence, returns the first `TrackerState`. |
 
-Everything else is gated on phase B: calls made before it fail with `notReady`.
+Everything else is gated on phase B: calls made before it fail with `notReady`. One exception on
+iOS: `getCurrentLocation()` works before `ready()`, gated on location authorization alone — it
+returns `permissionDenied` when that is denied, restricted or not yet requested, never prompts,
+and does not store the fix.
 
 ```ts
 import Tracker, { onStateChange, type TrackerState } from '@fieldtrack360/react-native-tracker';
@@ -641,6 +644,7 @@ there is anything to do and resolves a `WakeResult`:
 | `noSession` | No session is open. Nothing was started — **a wake never starts a session** |
 | `disabled` | `android.foregroundService` is `false`; nothing to start |
 | `timedOut` | The session lookup did not finish within ~8 s; nothing was started |
+| `locationOff` | A session is open but location services are off; no fix was requested and nothing was started. An upload of anything already queued was still requested. Stop pushing this device until it next reports a point |
 
 Each call is written to the [session log](#session-logs--android-only) as a `Tracker` line,
 `remote wake: <RESULT>` (the SDK's own casing, e.g. `NO_SESSION`) — that line is how you tell whether a push reached the device at all.
@@ -1544,7 +1548,7 @@ import Tracker, { TrackerSync, TrackMapView, LiveTrackMapView, onTrackerEvent } 
 
 | Method | Parameters | Returns | Notes |
 |---|---|---|---|
-| `getCurrentLocation()` | — | `Promise<TrackerResult<TrackFix>>` | **iOS also stores the fix** on the open session; Android reports it only. iOS failures name themselves — `fixTimeout` is retryable, `oneShotBusy` / `oneShotCircuitOpen` / `fixRejected` are not |
+| `getCurrentLocation()` | — | `Promise<TrackerResult<TrackFix>>` | **iOS also stores the fix** on the open session (not before `ready()`); Android reports it only. iOS failures name themselves — `fixTimeout` is retryable, `oneShotBusy` / `oneShotCircuitOpen` / `fixRejected` are not |
 
 ### Plotting
 
@@ -1636,7 +1640,7 @@ deliver the current value on subscribe.
 
 | Function | Callback | Notes |
 |---|---|---|
-| `onTrackerEvent(cb)` | `(event: TrackerEvent) => void` | The 21-case union below |
+| `onTrackerEvent(cb)` | `(event: TrackerEvent) => void` | The 22-case union below |
 | `onLiveTrack(cb)` | `(update: LiveTrackUpdate) => void` | Feed straight into `<LiveTrackMapView>` |
 | `onPoints(sessionId, cb)` | `(points: TrackPoint[]) => void` | Stored points for one session |
 | `onStateChange(cb)` | `(state: TrackerState) => void` | |
@@ -1667,11 +1671,12 @@ type TrackerEvent =
   | { type: 'licenseDeactivated'; status: string; reason: string | null }  // iOS only
   | { type: 'integrityChange';    report: IntegrityReport }     // Android only, release builds; fires on change
   | { type: 'licenseChecked';     info: LicenseInfo }           // Android only; not emitted when the check could not verify
+  | { type: 'powerReport';        report: PowerReport }         // Android only; every android.powerReportIntervalMin (default 15, 0 = off)
   | { type: 'trackingGap';        durationSec: number; distanceMeters: number };  // iOS only
 ```
 
 Platform-only cases: `geofenceDwell`, `licenseDeactivated`, `trackingGap` (iOS);
-`integrityChange`, `licenseChecked` (Android). `TrackerEventType` is `TrackerEvent['type']`.
+`integrityChange`, `licenseChecked`, `powerReport` (Android). `TrackerEventType` is `TrackerEvent['type']`.
 
 A case that is absent on a platform simply never arrives — do not build a liveness assumption on
 one.
@@ -1914,7 +1919,7 @@ type LogSyncResult =
 `PowerSource` `'none'|'ac'|'usb'|'wireless'|'dock'|'unknown'` (iOS never reports `ac`/`usb`/`wireless`) ·
 `GeofenceTransition` `'enter'|'exit'|'dwell'` (`dwell` iOS only) ·
 `LicenseStatus` `'active'|'revoked'|'expired'|'unknownKey'|'invalidKey'|'packageMismatch'|'sdkMismatch'|'unrecognised'` (Android) ·
-`WakeResult` `'alive'|'revived'|'refused'|'noSession'|'disabled'|'dispatched'|'timedOut'` (Android; `dispatched` is never returned through this package).
+`WakeResult` `'alive'|'revived'|'refused'|'noSession'|'disabled'|'dispatched'|'timedOut'|'locationOff'` (Android; `dispatched` is never returned through this package).
 
 ### `TrackerConfig`
 
@@ -1941,7 +1946,7 @@ fields are `number` confidence **minimums** (not minutes), and `maxRecords` is a
 | Persistence | `maxDaysToPersist`, `persistRawFixes`, `rawFixRingCapacity`, `persistRawPoints`, `rawPointRingCapacity`, `persistDecisions`, `decisionRetentionDays`, `decisionMaxRows` |
 | Service | `healthLoopMs`, `backstopIntervalMin`, `deadTrackerMovingMin`, `deadTrackerStationaryMin` |
 | `ios` | `backgroundLocationIndicator`, `stillConfidenceMin`, `useSignificantLocationChange`, `useStationaryFence`, `stationaryAccuracy`, `speedAdaptiveCadence`, `targetSpacingM`, `minIntervalMs`, `maxIntervalMs`, `significantMotionSteps`, `significantMotionAccelG`, `significantMotionAccelSustainMs`, `stationaryGeofenceId` (must carry the reserved `tracker-stationary` prefix), `stationaryGeofenceOnExitEvent` |
-| `android` | `baseUrl` (scheme + host; a relative `SyncConfig.url` resolves against it — must be absolute), `providerType`, `fastestIntervalMs`, `maxUpdateDelayMs`, `maxFixAgeMs`, `navigationFastestIntervalMs`, `distanceFilterM`, `waitForAccurateLocation`, `aggressiveOemProfile`, `maxRecords`, `stepBatchLatencyMs`, `stationaryGeofenceId`, `stationaryGeofenceOnEnterEvent`, `stationaryGeofenceOnExitEvent`, `foregroundService`, `stopOnTerminate`, `enableHeadless`, `startOnBoot`, `watchdogIntervalMs`, `watchdogThrottleMs`, `wakeLockMs`, `serviceHeartbeatMin`, `notificationTitle`, `notificationText`, `notificationChannelId`, `notificationChannelName`, `notificationSmallIconResName`, `showSyncStatusInNotification`, `syncNotificationSubText`, `syncNotificationText` |
+| `android` | `baseUrl` (scheme + host; a relative `SyncConfig.url` resolves against it — must be absolute), `providerType`, `fastestIntervalMs`, `maxUpdateDelayMs`, `maxFixAgeMs`, `navigationFastestIntervalMs`, `distanceFilterM`, `waitForAccurateLocation`, `aggressiveOemProfile`, `maxRecords`, `stepBatchLatencyMs`, `stationaryGeofenceId`, `stationaryGeofenceOnEnterEvent`, `stationaryGeofenceOnExitEvent`, `foregroundService`, `stopOnTerminate`, `enableHeadless`, `startOnBoot`, `watchdogIntervalMs`, `watchdogThrottleMs`, `wakeLockMs`, `serviceHeartbeatMin`, `powerReportIntervalMin`, `notificationTitle`, `notificationText`, `notificationChannelId`, `notificationChannelName`, `notificationSmallIconResName`, `showSyncStatusInNotification`, `syncNotificationSubText`, `syncNotificationText` |
 
 Three `android` fields are new at the **1.0.10** pin: `waitForAccurateLocation` and
 `aggressiveOemProfile` trade battery for latency on hardware whose background tracking is *late*
@@ -2186,9 +2191,11 @@ Fetch-script environment variables (all optional):
 | `ready()` resolves `backgroundTasksNotRegistered` | The `BGTaskScheduler` launch handlers were never installed — either an identifier is missing from `BGTaskSchedulerPermittedIdentifiers`, or the registration ran after launch. Tracking is unaffected; you lose the advisory 15-minute backstop. `TrackerLaunch.ready()` does this for you, so the fix is to call it as the first statement of `didFinishLaunchingWithOptions` |
 | `ready()` fails outright, but only in debug | The same cause as the row above. A DEBUG build refuses rather than degrading, deliberately, so a missing launch call cannot ship. Release builds never fail for it |
 | No background capture at all, no error | `TrackerLaunch.ready()` is not called from `didFinishLaunchingWithOptions`, or is called after React Native starts |
+| `error: expected '{' in enum` inside `Tracker*.swiftinterface` | Xcode is older than the compiler that built the pinned iOS SDK (Swift 6.4). Update to Xcode 27.1+ |
+| `The iOS Simulator deployment target 'IPHONEOS_DEPLOYMENT_TARGET' is set to 9.0/12.4, but the range of supported deployment target versions is 15.0 to 27.1.x` on a third-party pod (e.g. `RNSVG-RNSVGFilters`, `RNDeviceInfo-RNDeviceInfoPrivacyInfo`) | Not Tracker — Xcode 27 rejects pods below iOS 15.0. In `post_install`, raise every pod target below 15.0 to 15.0 (the sample's Podfile carries the snippet), then `pod install` |
 | `dyld: … MinimumOSVersion` load failure at launch | The app target's `IPHONEOS_DEPLOYMENT_TARGET` is below 17.0. The Podfile `post_install` gate catches this at install time — add it |
 | Crash on first permission prompt | A missing `NSLocation…UsageDescription` / `NSMotionUsageDescription` string |
-| `getCurrentLocation` fails with `oneShotBusy` / `oneShotCircuitOpen` | iOS, and **not retryable**. `oneShotBusy` means a capture is already in flight — await that one. `oneShotCircuitOpen` means three consecutive failures opened the circuit; it closes when authorization is granted, location services return, or a session starts |
+| `getCurrentLocation` fails with `oneShotBusy` / `oneShotCircuitOpen` | iOS, and **not retryable**. `oneShotBusy` means a capture is already in flight — await that one. `oneShotCircuitOpen` means three consecutive failures opened the circuit; it closes when authorization is granted, location services return, a session starts, or `ready()` succeeds — and after 60 s one trial attempt is let through (a failed trial reopens it for another 60 s) |
 | `getCurrentLocation` adds points to the track | iOS only, and by design — the SDK's one-shot feeds the ingestor by default. Android never does this |
 
 ### Licence and configuration
@@ -2218,7 +2225,7 @@ Fetch-script environment variables (all optional):
 | Symptom | Cause / fix |
 |---|---|
 | Everything returns `notReady` | `ready()` was never awaited, or it resolved `{ ok:false }` and the result was swallowed |
-| A subscription never fires | Either it is a platform-only event (`geofenceDwell`, `licenseDeactivated`, `trackingGap` on iOS; `integrityChange`, `licenseChecked` on Android), a `SyncEvent` type Android never emits (everything but `httpResponse`), or the unsubscribe ran early — verify the effect's cleanup |
+| A subscription never fires | Either it is a platform-only event (`geofenceDwell`, `licenseDeactivated`, `trackingGap` on iOS; `integrityChange`, `licenseChecked`, `powerReport` on Android), a `SyncEvent` type Android never emits (everything but `httpResponse`), or the unsubscribe ran early — verify the effect's cleanup |
 | Geofence crossings are missing after a relaunch | Crossings delivered to a relaunched process never reach a live JS subscriber. Read `Tracker.geofences.getEvents()` at launch |
 | `geofenceLimitReached` | The usable cap is 19 |
 | `buildTrack` result looks short | The query page came back full — check `track.warnings` for the truncation notice and raise `limit` |

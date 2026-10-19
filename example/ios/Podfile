@@ -66,6 +66,17 @@ target 'ReactNativeTrackerExample' do
       hermes_phase.shell_script = marker_guard + hermes_phase.shell_script
     end
 
+    # Xcode 27 rejects deployment targets below iOS 15.0. Some third-party pods still declare older
+    # ones (RNSVG-RNSVGFilters 12.4, RNDeviceInfo-RNDeviceInfoPrivacyInfo 9.0), which fails the
+    # build before any code compiles. Raise only what is below the floor; never lower anything.
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |cfg|
+        if cfg.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.0
+          cfg.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+        end
+      end
+    end
+
     # deployment-target gate. s.platforms alone only hard-fails a *clean* install; an
     # incremental install against an existing lockfile merely warns and exits 0, so a developer
     # who lowers their target after a first success gets an ignorable warning and then a launch

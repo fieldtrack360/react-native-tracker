@@ -243,6 +243,9 @@ export type TrackerConfig = {
      *  makes it eligible to start the foreground service; the SDK does not declare that permission
      *  on your behalf. */
     serviceHeartbeatMin?: number;
+    /** Minutes between `powerReport` events while a session is open. SDK default 15; `0`
+     *  disables the report. */
+    powerReportIntervalMin?: number;
     notificationTitle?: string;
     notificationText?: string;
     notificationChannelId?: string;

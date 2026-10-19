@@ -1,5 +1,5 @@
-// The event union. One subscription carries a 21-case discriminated union; typed so
-// an exhaustive `switch` is checkable. Five cases never fire on one platform — documented so no
+// The event union. One subscription carries a 22-case discriminated union; typed so
+// an exhaustive `switch` is checkable. Six cases never fire on one platform — documented so no
 // host builds a liveness assumption on a signal that will not arrive. (`geofenceAdded` /
 // `geofenceRemoved` USED to be two more; they reach iOS as of the 1.0.0 rebuild at b4afe5ba.)
 import type { ActivityType, MotionState } from './enums';
@@ -9,6 +9,7 @@ import type {
   BatteryInfo,
   IntegrityReport,
   LicenseInfo,
+  PowerReport,
   ProviderState,
 } from './state';
 import type { TrackSession } from './location';
@@ -62,6 +63,9 @@ export type TrackerEvent =
   // one fires on every successful check including `active`, while iOS only speaks up to
   // deactivate. Do not write one handler that assumes both.
   | { type: 'licenseChecked'; info: LicenseInfo }
+  // Android only (SDK 1.0.11). A battery report every `android.powerReportIntervalMin` minutes
+  // (default 15; 0 disables) while a session is open. Also written to the SDK's session log.
+  | { type: 'powerReport'; report: PowerReport }
   // iOS only. The app was force-quit (or otherwise silent) and capture resumed elsewhere: iOS
   // never relaunches a killed app for location events, so the span between the two ends was
   // never observed. Fires ONCE, on the first stored point after the silence, and only when the

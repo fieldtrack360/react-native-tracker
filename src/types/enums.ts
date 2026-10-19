@@ -78,8 +78,10 @@ export type PowerSource =
  *  running service; `revived` started the service for an open session; `refused` means the
  *  platform refused the start and the SDK's own restore path retries; `noSession` means nothing
  *  was open, so nothing was started; `disabled` means `service.foregroundService` is off;
- *  `timedOut` means the session lookup did not finish within ~8 s. `dispatched` (called on the
- *  main thread) is never returned through the plugin. */
+ *  `timedOut` means the session lookup did not finish within ~8 s; `locationOff` means a session
+ *  is open but location services are off, so nothing was started — stop pushing until the device
+ *  next reports a point. `dispatched` (called on the main thread) is never returned through the
+ *  plugin. */
 export type WakeResult =
   | 'alive'
   | 'revived'
@@ -87,4 +89,5 @@ export type WakeResult =
   | 'noSession'
   | 'disabled'
   | 'dispatched'
-  | 'timedOut';
+  | 'timedOut'
+  | 'locationOff';

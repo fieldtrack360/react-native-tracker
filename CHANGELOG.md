@@ -9,6 +9,47 @@ Entries cover the **published plugin** only — the `example/` app is not part o
 changes are not listed. Each release also pins the native SDKs it is built against; those pins are
 listed because upgrading the plugin upgrades them.
 
+## [1.0.20] — 2026-10-19
+
+Pinned native SDKs: iOS **1.0.8** (`c8a0025`) · Android **1.0.11-alpha01**
+
+Both pins move. `Tracker.android.wake()` can resolve one new value; nothing in an app's code that
+builds against `1.0.19` needs editing — but iOS now needs **Xcode 27.1+** (Swift 6.4): the iOS
+`1.0.8` frameworks are built with Swift 6.4, and an older Xcode fails to read their module
+interfaces (`error: expected '{' in enum`).
+
+### Changed
+
+- Native SDK pins: iOS `1.0.7` → `1.0.8` (`6353828` → `c8a0025`, all five XCFramework checksums
+  re-recorded); Android `1.0.10-alpha10` → `1.0.11-alpha01`.
+- **iOS: the licence revocation check**. The
+  response signing key is unchanged and every failure of the call is still fail-open.
+- **Android: idle ADAPTIVE sessions park.** After `stopTimeoutMin` without movement the cadence
+  drops to a parked tier (every 5 min by default) until motion resumes.
+- **Android: a tap-to-resume notification** is posted when the platform refuses the foreground
+  service start for an open session (`FGS_START_REFUSED`). On by default.
+- **Android: the SDK manifest adds `<queries>` entries** for OEM autostart and background-settings
+  screens; they merge into your app manifest.
+
+### Added
+
+- **Android: `powerReport` event and `android.powerReportIntervalMin`.** The SDK now reports, every
+  `powerReportIntervalMin` minutes of an open session (default 15; `0` disables), where the battery
+  went: level and drain, screen-on time, and what the SDK itself spent (fixes, wake-lock time,
+  one-shots, remote wakes, cadence tier). Bridged as `{ type: 'powerReport'; report: PowerReport }`
+  on `onTrackerEvent()` and headless delivery. Also written to the SDK's session log.
+- `WakeResult` gains `'locationOff'`: a session is open but location services are off, so nothing
+  was started. Stop pushing that device until it next reports a point.
+
+### Fixed
+
+- **iOS: `getCurrentLocation()` works before `ready()`.** It used to fail with `notReady` in any
+  process where `ready()` had not completed — a user who force-quit during a break could not end
+  it. It is now gated on location authorization alone, returns `permissionDenied` when that is
+  missing, never prompts, and does not store a fix taken before `ready()`.
+- **iOS: an open one-shot circuit closes by itself.** After 60 s one trial attempt is let through;
+  a successful `ready()` also closes it.
+
 ## [1.0.19] — 2026-10-05
 
 Pinned native SDKs: iOS **1.0.7** (`6353828`) · Android **1.0.10-alpha10**

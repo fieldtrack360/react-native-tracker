@@ -77,9 +77,9 @@ function subscribeStream<T>(
   };
 }
 
-// the 21-case event union. Payload is the wire event object { type, ... }. Seven cases never fire
+// the 22-case event union. Payload is the wire event object { type, ... }. Eight cases never fire
 // on one platform (geofenceDwell/licenseDeactivated/trackingGap = iOS only;
-// geofenceAdded/geofenceRemoved/integrityChange/licenseChecked = Android only) — a case absent on
+// geofenceAdded/geofenceRemoved/integrityChange/licenseChecked/powerReport = Android only) — a case absent on
 // a platform simply never arrives; do not build a liveness assumption on it.
 export function onTrackerEvent(cb: (event: TrackerEvent) => void): () => void {
   return subscribeStream('events', undefined, (p) => p as TrackerEvent, cb);

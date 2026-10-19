@@ -6,6 +6,7 @@ import com.field360.tracker.domain.model.ErrorCode
 import com.field360.tracker.domain.model.LicenseInfo
 import com.field360.tracker.domain.model.LocationAccuracy
 import com.field360.tracker.domain.model.PermissionTier
+import com.field360.tracker.domain.model.PowerReport
 import com.field360.tracker.domain.model.ProviderState
 import com.field360.tracker.domain.model.TrackerEvent
 import com.field360.tracker.domain.model.TrackerGeofence
@@ -194,6 +195,30 @@ object TrackerMappers {
     put("blockingSignals", JSONArray().apply {
       r.blockingSignals.forEach { put(screamingSnakeToLowerCamel(it.name)) }
     })
+  }
+
+  // ---- Power report (Android SDK 1.0.11) ----
+
+  // PowerReport → wire. Field names verbatim; every nullable device figure stays null ("not
+  // measurable on this window"), never 0. motionState normalized like every other enum.
+  fun powerReportMap(r: PowerReport): WritableMap = Arguments.createMap().apply {
+    putDouble("windowMs", r.windowMs.toDouble())
+    r.batteryPercent?.let { putInt("batteryPercent", it) } ?: putNull("batteryPercent")
+    r.batteryPercentDrop?.let { putInt("batteryPercentDrop", it) } ?: putNull("batteryPercentDrop")
+    r.drainMa?.let { putInt("drainMa", it) } ?: putNull("drainMa")
+    r.drainPercentPerHour?.let { putDouble("drainPercentPerHour", it.toDouble()) }
+      ?: putNull("drainPercentPerHour")
+    putBoolean("pluggedDuringWindow", r.pluggedDuringWindow)
+    putDouble("screenOnMs", r.screenOnMs.toDouble())
+    putBoolean("powerSaveMode", r.powerSaveMode)
+    putInt("fixesDelivered", r.fixesDelivered)
+    putDouble("wakeLockHeldMs", r.wakeLockHeldMs.toDouble())
+    putInt("oneShotFixes", r.oneShotFixes)
+    putInt("remoteWakes", r.remoteWakes)
+    putInt("remoteWakeOneShotsSkipped", r.remoteWakeOneShotsSkipped)
+    r.cadenceMs?.let { putDouble("cadenceMs", it.toDouble()) } ?: putNull("cadenceMs")
+    putBoolean("parkedTier", r.parkedTier)
+    putString("motionState", screamingSnakeToLowerCamel(r.motionState.name))
   }
 
   // ---- Online licence check (Android v1.0.1-alpha-08+) ----
@@ -653,6 +678,11 @@ object TrackerMappers {
       is TrackerEvent.LicenseChecked -> {
         putString("type", "licenseChecked")
         putMap("info", licenseInfoMap(e.info))
+      }
+      // Android-only (SDK 1.0.11). Every `android.powerReportIntervalMin` minutes of an open session.
+      is TrackerEvent.PowerReported -> {
+        putString("type", "powerReport")
+        putMap("report", powerReportMap(e.report))
       }
       else -> {
         putString("type", "diagnostic")

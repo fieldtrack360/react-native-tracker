@@ -1,6 +1,6 @@
 {
   "name": "@fieldtrack360/react-native-tracker",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "description": "Location Tracking SDK for React Native",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -191,17 +191,17 @@
     "version": "0.63.0"
   },
   "tracker": {
-    "android": "1.0.10-alpha10",
+    "android": "1.0.11-alpha01",
     "ios": {
-      "tag": "1.0.7",
-      "commit": "6353828f1a718387981bc69893be738ced0f4028",
+      "tag": "1.0.8",
+      "commit": "c8a0025b4acabfad4df9cf92c09798d79fc35065",
       "checksumRule": "per XCFramework: sha256 over the manifest of every regular file under the framework, sorted by POSIX-relative path, each entry <relpath>\\0<sha256(file)>\\0 (see scripts/fetch-ios-frameworks.js digestXcframework)",
       "checksums": {
-        "TrackerGeo.xcframework": "3611857f6ac62ba87e8ebc97388002a02d01f9c71bd20550ad9d168dbb715375",
-        "TrackerCore.xcframework": "e8b64533e021af7ec468ad63c8f4ed6576b53411e3e3a2d3f0d3e6257edd4163",
-        "TrackerMaps.xcframework": "d2a4b5b0cf5e69bec14be2da022369223c5ff85338b39f8f26c7d5cf444be54f",
-        "TrackerSnap.xcframework": "e45a873e5243f2fea6cff0278667e13015a668abd450e656e1bfd31cf322af66",
-        "TrackerSync.xcframework": "caed73ff0890a3927b944ce6d6c9d99d7cf2f6d1b923eb88679617a4e34f4ae9"
+        "TrackerGeo.xcframework": "8f3a4c007c81d13a0355e7cb50fb2e71a3e06d4488e87376b9efa19bf6d90558",
+        "TrackerCore.xcframework": "5b960f6b987945548990fd274fd7f50d0c8e9a9c2c7126fb4e719aefa54cbd8d",
+        "TrackerMaps.xcframework": "513ca9b657d9fb112b8fb22c45c10275c85bf5e4d3d67aa489feb54322c5c44a",
+        "TrackerSnap.xcframework": "fcb081887b586bdd35209f68418cc87854688bafe4e34d56ac7974b723187948",
+        "TrackerSync.xcframework": "82f081f6bb8bc8ee79a38ee5a653d1c629ba3678308ea46d3d9fb90c26088ef2"
       }
     }
   }

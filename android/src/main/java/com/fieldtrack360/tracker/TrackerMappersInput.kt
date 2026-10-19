@@ -415,6 +415,9 @@ fun TrackerMappers.decodeConfig(json: String): TrackerConfig {
     if (block.has("serviceHeartbeatMin")) {
       service = service.copy(serviceHeartbeatMin = block.optInt("serviceHeartbeatMin"))
     }
+    if (block.has("powerReportIntervalMin")) {
+      service = service.copy(powerReportIntervalMin = block.optInt("powerReportIntervalMin"))
+    }
     if (block.has("notificationTitle")) {
       service = service.copy(notificationTitle = block.optString("notificationTitle"))
     }

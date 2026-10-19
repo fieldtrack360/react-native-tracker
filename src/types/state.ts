@@ -136,6 +136,48 @@ export type IntegrityReport = {
   blockingSignals: IntegritySignal[];
 };
 
+// ── Power report (Android SDK 1.0.11) ─────────────────────────────────────────────
+
+/** Where the battery went over one window of an open session — delivered by
+ *  `TrackerEvent.powerReport` every `android.powerReportIntervalMin` minutes. Android only.
+ *
+ *  The device half (level, drain, screen-on time) is the whole phone; the SDK half is what this
+ *  library itself asked the hardware for over the same window. Every nullable device figure means
+ *  "not measurable on this window", not zero — and all drain figures are null when
+ *  `pluggedDuringWindow` is true. */
+export type PowerReport = {
+  /** How long this report covers. Usually the interval; longer on a device that slept. */
+  windowMs: number;
+  /** Level at the end of the window. */
+  batteryPercent: number | null;
+  /** Level lost over the window. */
+  batteryPercentDrop: number | null;
+  /** Average current drawn over the window, mA, from the battery's charge counter. */
+  drainMa: number | null;
+  /** Drain as % of a full battery per hour — coarse on a short window when only the level is known. */
+  drainPercentPerHour: number | null;
+  pluggedDuringWindow: boolean;
+  /** Screen-on time in the window — the user's consumption, not the SDK's. */
+  screenOnMs: number;
+  /** Battery saver was on at the end of the window. */
+  powerSaveMode: boolean;
+  /** Raw fixes the OS handed the SDK, stream and one-shot alike. */
+  fixesDelivered: number;
+  /** How long the SDK's partial wake lock kept the CPU up. */
+  wakeLockHeldMs: number;
+  /** Forced high-accuracy fixes requested from the provider. */
+  oneShotFixes: number;
+  /** `Tracker.android.wake()` calls received. */
+  remoteWakes: number;
+  /** Of `remoteWakes`, how many found the stream already delivering and requested nothing. */
+  remoteWakeOneShotsSkipped: number;
+  /** The stream's request interval at the end of the window; null with no stream registered. */
+  cadenceMs: number | null;
+  /** The request at the end of the window was the parked (idle) tier. */
+  parkedTier: boolean;
+  motionState: MotionState;
+};
+
 // ── Online licence check (Android v1.0.1-alpha-08+) ──────────────────────────────
 
 /** The licence server's verdict, delivered by `TrackerEvent.licenseChecked` and readable at any
