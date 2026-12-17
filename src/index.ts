@@ -308,8 +308,9 @@ const android = {
     TrackerNative.androidRequestBatteryOptimizationExemption(),
   /** Remote wake, for a high-priority FCM data message — call it from your FCM background
    *  handler. Needs no `ready()`; safe in a cold process. Forces a fix and an upload if the
-   *  service is alive, restarts it if a session is open with no service, and otherwise does
-   *  nothing — a wake never starts a session. */
+   *  service is alive, restarts it if a session is open with no service, restarts capture if the
+   *  service is up with nothing recording, and otherwise does nothing — a wake never starts a
+   *  session. */
   wake: async (): Promise<WakeResult> =>
     (await TrackerNative.androidWake()) as WakeResult,
 };

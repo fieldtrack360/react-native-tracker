@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState, Linking } from 'react-native';
 import Share from 'react-native-share';
 import Tracker, {
   TrackerSync,
@@ -20,6 +20,7 @@ import Tracker, {
   type AccuracyAuthorization,
   type BatteryInfo,
   type DeviceSensors,
+  type LocationPowerSaveMode,
   type MotionAuthorization,
   type MotionState,
   type PermissionTier,
@@ -241,6 +242,40 @@ export type SyncOptions = {
   autoSync: boolean;
 };
 
+/// The three `LocationPowerSaveMode`s that cost a screen-off session its route — the same set the
+/// SDK's own notification warning uses. `foregroundOnly` leaves a running foreground service alone.
+const BATTERY_SAVER_LIMITS = new Set<LocationPowerSaveMode>([
+  'gpsDisabledWhenScreenOff',
+  'allDisabledWhenScreenOff',
+  'throttleRequestsWhenScreenOff',
+]);
+
+/// Battery Saver's own page where the device has one, the Settings root where it does not. No
+/// plugin call: the SDK has none either, and React Native's Linking already starts an intent.
+async function openBatterySaverSettings() {
+  try {
+    await Linking.sendIntent('android.settings.BATTERY_SAVER_SETTINGS');
+  } catch {
+    await Linking.sendIntent('android.settings.SETTINGS');
+  }
+}
+
+/// Shown on the transition into a limiting mode, and on Start while one is already active.
+function showBatterySaverAlert() {
+  Alert.alert(
+    'Battery Saver is limiting location',
+    'With the screen off, Battery Saver stops or thins GPS on this device, so the route ' +
+    'will have gaps. Turn it off to record the full route.',
+    [
+      { text: 'Not now', style: 'cancel' },
+      {
+        text: 'Open settings',
+        onPress: () => void openBatterySaverSettings(),
+      },
+    ]
+  );
+}
+
 const TrackingContext = createContext<TrackingContextValue | null>(null);
 
 export function useTracking(): TrackingContextValue {
@@ -318,7 +353,7 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
   // Live sync needs an accepted-point signal per running session (Android does not auto-enqueue the
   // sync worker on accepted points even with autoSync on — requestSync() must be called after each
   // one). Re-pointed at the new session's onPoints stream on every start(), torn down on stop().
-  const unsubscribePoints = useRef<() => void>(() => {});
+  const unsubscribePoints = useRef<() => void>(() => { });
 
   // MARK: - The on-screen feed
 
@@ -525,8 +560,8 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
       record(
         'BATTERY',
         `reconciled — ${battery.percent ?? '—'}%` +
-          `${battery.isCharging ? ' (charging)' : ''}` +
-          `${battery.isLow ? ' · low' : ''} · ${battery.powerSource}`
+        `${battery.isCharging ? ' (charging)' : ''}` +
+        `${battery.isLow ? ' · low' : ''} · ${battery.powerSource}`
       );
     } catch {
       // Silent: this is a self-heal poll, not a user-initiated read. A failed one leaves the
@@ -551,8 +586,26 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
       record(
         'PROVIDER',
         `auth ${provider.permissionTier} · accuracy ${provider.accuracyAuthorization}` +
-          ` · powerSave ${provider.powerSave ? 'on' : 'off'}`
+        ` · powerSave ${provider.powerSave ? 'on' : 'off'}` +
+        (provider.android
+          ? ` · locationPowerSave ${provider.android.locationPowerSaveMode}`
+          : '')
       );
+
+      // In-app battery-saver prompt (README "To warn inside your own UI as well"). Raised once on
+      // the transition INTO a mode that cuts screen-off tracking, not on every provider change
+      // while it lasts. The SDK's notification warns too; this is the host-side half.
+      const limits = (reading?: ProviderState) =>
+        BATTERY_SAVER_LIMITS.has(
+          reading?.android?.locationPowerSaveMode ?? 'noChange'
+        );
+      if (limits(provider) && !limits(previous)) {
+        record(
+          'POWER',
+          `battery saver limits location: ${provider.android?.locationPowerSaveMode}`
+        );
+        showBatterySaverAlert();
+      }
 
       if (
         previous?.permissionTier === 'always' &&
@@ -560,8 +613,8 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
       ) {
         setAlwaysRationale(
           'Background authorization was withdrawn while a run was in progress. Tracking continues ' +
-            'while the app is open; it stops as soon as the app is backgrounded. Allow "Always" ' +
-            'again to record complete trips.'
+          'while the app is open; it stops as soon as the app is backgrounded. Allow "Always" ' +
+          'again to record complete trips.'
         );
         record('PERM', `downgraded from always to ${provider.permissionTier}`);
       }
@@ -672,7 +725,7 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
           record(
             event.decision.verdict.toUpperCase(),
             `${event.decision.reason} · moved ${event.decision.distanceMovedM.toFixed(1)}m` +
-              ` · σ${event.decision.sigma.toFixed(1)}/${event.decision.threshold.toFixed(1)}`
+            ` · σ${event.decision.sigma.toFixed(1)}/${event.decision.threshold.toFixed(1)}`
           );
           break;
 
@@ -739,8 +792,8 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
           record(
             'BATTERY',
             `${event.battery.percent ?? '—'}%` +
-              `${event.battery.isCharging ? ' (charging)' : ''}` +
-              `${event.battery.isLow ? ' · low' : ''}`
+            `${event.battery.isCharging ? ' (charging)' : ''}` +
+            `${event.battery.isLow ? ' · low' : ''}`
           );
           break;
 
@@ -814,10 +867,10 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
     }
     hasStarted.current = true;
 
-    let unsubscribeEvents = () => {};
-    let unsubscribeState = () => {};
-    let unsubscribeProvider = () => {};
-    let unsubscribeBatteryThreshold = () => {};
+    let unsubscribeEvents = () => { };
+    let unsubscribeState = () => { };
+    let unsubscribeProvider = () => { };
+    let unsubscribeBatteryThreshold = () => { };
     let batteryPollTimer: ReturnType<typeof setInterval> | undefined;
 
     const boot = async () => {
@@ -886,6 +939,15 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
           // ground. Resolved by NAME on the host app's resources, so the drawable must live in
           // example/android/app/src/main/res/drawable/ and keep this exact filename.
           notificationSmallIconResName: 'ic_stat_tracker',
+          // Battery-saver warning (Android SDK 1.0.11-alpha02). On by default; set explicitly here
+          // with the sample's own wording so a test can tell the bridge carried the keys: turn
+          // Battery Saver on, lock the screen, and the notification body must read THIS text with
+          // THIS button label — the SDK's default English text means the keys were dropped. It
+          // replaces `notificationText` only while battery saver limits screen-off location.
+          showBatterySaverWarning: true,
+          batterySaverWarningText:
+            'Tracker-RN: Battery Saver is limiting location with the screen off. Tap to turn it off.',
+          batterySaverActionLabel: 'Battery Saver settings',
         },
       });
       record('TRACKER_LICENSE', `${TRACKER_LICENSE}`);
@@ -971,6 +1033,19 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
   const start = useCallback(
     async (tag?: string) => {
       note('NOTE', `start requested tag=${tag ?? 'none'}`);
+
+      // Example-app policy, not an SDK rule: refuse to start while battery saver cuts screen-off
+      // location, because the run would record a route full of straight-line gaps. Read fresh —
+      // a mode that was already on before Start fires no providerChange.
+      const mode = (await Tracker.getState()).providerState.android
+        ?.locationPowerSaveMode;
+      if (mode && BATTERY_SAVER_LIMITS.has(mode)) {
+        record('START', `blocked — battery saver limits location: ${mode}`);
+        note('NOTE', `start blocked locationPowerSaveMode=${mode}`);
+        showBatterySaverAlert();
+        return;
+      }
+
       const result = await Tracker.start(tag);
       // The CODE is the diagnostic, not the message: `message` is free text from the native SDK,
       // `code` is the contract. A refusal after a Location Services off→on cycle should name which.
@@ -1013,7 +1088,7 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
   const stop = useCallback(async () => {
     note('NOTE', 'stop requested');
     unsubscribePoints.current();
-    unsubscribePoints.current = () => {};
+    unsubscribePoints.current = () => { };
     const result = await Tracker.stop();
     if (result.ok) {
       record(
@@ -1282,7 +1357,7 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
       note(
         'SYNC',
         `configured endpoint=${options.url} autoSync=${options.autoSync} ` +
-          `session=${resolvedSessionId ?? 'none'}`
+        `session=${resolvedSessionId ?? 'none'}`
       );
       return undefined;
     },

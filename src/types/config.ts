@@ -294,6 +294,33 @@ export type TrackerConfig = {
      *  off. */
     syncNotificationText?: string;
 
+    /** Turns the ongoing notification into a warning while battery saver is cutting location with
+     *  the screen off, with a button that opens Battery Saver settings (the Settings root on a
+     *  device without that page). SDK default **true**.
+     *
+     *  On many ROMs, Samsung's among them, battery saver switches GPS off whenever the screen is
+     *  off and no app can opt out. The fused provider is left with Wi-Fi and cell positions, the
+     *  accuracy gates reject them, and the map draws a straight line from the last GPS fix to the
+     *  next one taken with the screen on. Only the user can switch battery saver off, and this
+     *  notification is the one piece of SDK surface they read.
+     *
+     *  Shown while the OS location power-save mode is `GPS_DISABLED_WHEN_SCREEN_OFF`,
+     *  `ALL_DISABLED_WHEN_SCREEN_OFF` or `THROTTLE_REQUESTS_WHEN_SCREEN_OFF` (not
+     *  `FOREGROUND_ONLY`, which leaves a foreground service alone); removed as soon as it is not. `notificationTitle` stays, the channel stays low-importance (never sounds or pops up),
+     *  and the warning outranks the upload-status line while both apply.
+     *
+     *  **Behaviour change:** your own `notificationText` is replaced by the warning while it
+     *  applies. Set `false` to keep it.
+     *
+     *  Requires Android SDK 1.0.11-alpha02 — earlier SDKs ignore all three keys. */
+    showBatterySaverWarning?: boolean;
+    /** The description line while the battery-saver warning is up. SDK default
+     *  `'Battery Saver is limiting location while the screen is off. Turn it off to record your full route.'` */
+    batterySaverWarningText?: string;
+    /** The button on the battery-saver warning. It opens the settings page; it cannot switch
+     *  anything itself. SDK default `'Turn off Battery Saver'`. */
+    batterySaverActionLabel?: string;
+
     /** Device integrity. Android-only — iOS ships no counterpart, so this block has no `ios`
      *  twin and is namespaced rather than flat.
      *

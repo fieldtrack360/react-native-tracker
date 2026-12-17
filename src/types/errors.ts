@@ -91,7 +91,7 @@ export type TrackerResult<T> =
 // The Android guide (§16.4) now publishes its whole `Reasons` set and calls changing one a
 // breaking change; the values are DISPLAY strings with spaces and mixed case, not enum literals:
 //
-//   Init · Resume · Burst · NLP Fallback · Impossible Speed · Poor Accuracy ·
+//   Init · Init Held · Resume · Burst · NLP Fallback · Impossible Speed · Poor Accuracy ·
 //   Recovery Confirmed · Recovery Reset · Recovery Held · Sigma Gate Outlier ·
 //   Sigma Forced Reset · Sigma Junk Fail · Vehicular · Moving/Walking · Indoor Arrival ·
 //   Bearing Change · Corner Anchor · Arrival · Stationary Recovery · Blackout Arrival ·
@@ -106,8 +106,14 @@ export type TrackerResult<T> =
 // decision log precisely so it is never mistaken for a stretch the device measured well.
 // `Corner Anchor` and `Stillness Veto` were already in 1.0.9 and are listed here for the first
 // time; neither is new behaviour at this pin.
+// `Init Held` is new in Android SDK 1.0.11-alpha02 and is a REJECT reason: a session's first fix
+// with `accuracy >= accuracyRecoveryTrust` (25 m by default) — typically the Wi-Fi or cell
+// centroid a cold receiver delivers first — is held instead of becoming the track's origin.
+// Bounded by `maxHardRejectRun` (4): after that many holds the next fix is stored as `Init`
+// whatever its accuracy, so where the first fixes are coarse the first point arrives up to three
+// fixes later.
 //
-// Deliberately still `string`, not a union of those 35: it is the ANDROID vocabulary. The iOS SDK
+// Deliberately still `string`, not a union of those 36: it is the ANDROID vocabulary. The iOS SDK
 // documents its own set as equally stable but does not publish it, and `Indoor Arrival` is known
 // to have no iOS counterpart — so closing the union here would make a legitimate iOS reason a type
 // error. Switch on it with a default arm and render whatever arrives.

@@ -125,6 +125,9 @@ object TrackerMappers {
       putBoolean("gpsEnabled", p.gpsEnabled)
       putBoolean("networkEnabled", p.networkEnabled)
       putBoolean("fusedAvailable", p.fusedAvailable)
+      // What battery saver does to location (PowerManager.getLocationPowerSaveMode()).
+      // SCREAMING_SNAKE natively (GPS_DISABLED_WHEN_SCREEN_OFF) → lower camel on the wire.
+      putString("locationPowerSaveMode", screamingSnakeToLowerCamel(p.locationPowerSaveMode.name))
     })
   }
 

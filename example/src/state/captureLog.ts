@@ -653,7 +653,8 @@ function describeProvider(provider?: ProviderState): string {
     parts.push(
       `gps=${onOff(provider.android.gpsEnabled)}`,
       `network=${onOff(provider.android.networkEnabled)}`,
-      `fused=${yesNo(provider.android.fusedAvailable)}`
+      `fused=${yesNo(provider.android.fusedAvailable)}`,
+      `locationPowerSave=${provider.android.locationPowerSaveMode}`
     );
   }
   return parts.join(' ');

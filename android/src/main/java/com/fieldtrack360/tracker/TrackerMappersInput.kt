@@ -447,6 +447,17 @@ fun TrackerMappers.decodeConfig(json: String): TrackerConfig {
     if (block.has("syncNotificationText")) {
       service = service.copy(syncNotificationText = block.optString("syncNotificationText"))
     }
+    // Battery-saver warning (Android SDK 1.0.11-alpha02). All three absent by default, leaving
+    // the SDK's own defaults (on, with its English wording) untouched.
+    if (block.has("showBatterySaverWarning")) {
+      service = service.copy(showBatterySaverWarning = block.optBoolean("showBatterySaverWarning"))
+    }
+    if (block.has("batterySaverWarningText")) {
+      service = service.copy(batterySaverWarningText = block.optString("batterySaverWarningText"))
+    }
+    if (block.has("batterySaverActionLabel")) {
+      service = service.copy(batterySaverActionLabel = block.optString("batterySaverActionLabel"))
+    }
   }
   config = config.copy(service = service)
 

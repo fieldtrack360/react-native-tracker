@@ -1053,6 +1053,71 @@ launching is itself a drain trigger and would invalidate the test. The line is r
 A blank `syncNotificationSubText` — or a blank `syncNotificationText` while the flag is on — fails
 `ready()` with `invalidConfig`; omit the key instead of sending an empty string.
 
+**Battery saver takes over the description while it is cutting location (on by default).** On many
+ROMs, Samsung's among them, battery saver switches GPS off whenever the screen is off, and no app
+can opt out — the map then draws a straight line from the last GPS fix to the next one taken with
+the screen on. While that mode is active the notification's description becomes a warning, and a
+tap on it or on its button opens Battery Saver settings. Your `notificationText` is replaced for as
+long as the warning applies and comes back as soon as it clears; the title is untouched, the
+channel stays silent, and the warning outranks the upload-status line. Reword it, or turn it off:
+
+```ts
+await Tracker.ready({
+  license: TRACKER_LICENSE,
+  android: {
+    batterySaverWarningText: 'Battery Saver is limiting tracking. Turn it off to record your full route.',
+    batterySaverActionLabel: 'Open Battery Saver',
+    // showBatterySaverWarning: false, // keep your own notificationText at all times
+  },
+});
+```
+
+Requires Android SDK 1.0.11-alpha02.
+
+**To warn inside your own UI as well**, read `providerState.android.locationPowerSaveMode`.
+`powerSave` alone only says battery saver is on; the mode says what it costs the track, and the
+OEM picks it. Three modes cut screen-off tracking — `gpsDisabledWhenScreenOff`,
+`allDisabledWhenScreenOff` and `throttleRequestsWhenScreenOff`; `foregroundOnly` leaves a running
+session alone. The SDK cannot switch battery saver off, so the only fix is sending the user to the
+settings page — React Native's own `Linking.sendIntent` does that, no plugin call needed:
+
+```ts
+import { Alert, Linking } from 'react-native';
+import { onProviderStateChange } from '@fieldtrack360/react-native-tracker';
+
+const LIMITS_TRACKING = new Set([
+  'gpsDisabledWhenScreenOff',
+  'allDisabledWhenScreenOff',
+  'throttleRequestsWhenScreenOff',
+]);
+
+async function openBatterySaverSettings() {
+  try {
+    await Linking.sendIntent('android.settings.BATTERY_SAVER_SETTINGS');
+  } catch {
+    await Linking.sendIntent('android.settings.SETTINGS'); // no Battery Saver page on this device
+  }
+}
+
+let warned = false; // once per battery-saver episode, not on every provider change
+onProviderStateChange((state) => {
+  const mode = state.android?.locationPowerSaveMode;
+  const limits = mode !== undefined && LIMITS_TRACKING.has(mode);
+  if (limits && !warned) {
+    Alert.alert('Battery Saver is on', 'It limits location while the screen is off.', [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Open settings', onPress: () => void openBatterySaverSettings() },
+    ]);
+  }
+  warned = limits;
+});
+```
+
+The SDK's manifest already declares the `<queries>` entry for
+`android.settings.BATTERY_SAVER_SETTINGS`, and it merges into your app. Only if your app manifest
+puts `tools:node="replace"` on `<queries>` does it get dropped; then add it back inside yours:
+`<intent><action android:name="android.settings.BATTERY_SAVER_SETTINGS" /></intent>`.
+
 Ask for the notification permission on Android 13+ via `Tracker.android.requestNotification()` —
 rung 5 of the [permission ladder](#runtime-requests--use-trackerpermissions-not-permissionsandroid).
 A refusal does not stop capture, but a session with no visible notification is a stronger candidate
@@ -1759,7 +1824,12 @@ type TrackerState = {
 type ProviderState = {
   permissionTier: PermissionTier; accuracyAuthorization: 'approximate' | 'precise'; powerSave: boolean;
   ios?: { locationServicesEnabled: boolean; significantLocationChangeAvailable: boolean; regionMonitoringAvailable: boolean };
-  android?: { gpsEnabled: boolean; networkEnabled: boolean; fusedAvailable: boolean };
+  android?: {
+    gpsEnabled: boolean; networkEnabled: boolean; fusedAvailable: boolean;
+    /** What battery saver does to location; `'noChange'` whenever `powerSave` is false. */
+    locationPowerSaveMode: 'noChange' | 'gpsDisabledWhenScreenOff' | 'allDisabledWhenScreenOff'
+      | 'foregroundOnly' | 'throttleRequestsWhenScreenOff' | 'unknown';
+  };
 };
 
 type DeviceSensors = {
@@ -1946,7 +2016,7 @@ fields are `number` confidence **minimums** (not minutes), and `maxRecords` is a
 | Persistence | `maxDaysToPersist`, `persistRawFixes`, `rawFixRingCapacity`, `persistRawPoints`, `rawPointRingCapacity`, `persistDecisions`, `decisionRetentionDays`, `decisionMaxRows` |
 | Service | `healthLoopMs`, `backstopIntervalMin`, `deadTrackerMovingMin`, `deadTrackerStationaryMin` |
 | `ios` | `backgroundLocationIndicator`, `stillConfidenceMin`, `useSignificantLocationChange`, `useStationaryFence`, `stationaryAccuracy`, `speedAdaptiveCadence`, `targetSpacingM`, `minIntervalMs`, `maxIntervalMs`, `significantMotionSteps`, `significantMotionAccelG`, `significantMotionAccelSustainMs`, `stationaryGeofenceId` (must carry the reserved `tracker-stationary` prefix), `stationaryGeofenceOnExitEvent` |
-| `android` | `baseUrl` (scheme + host; a relative `SyncConfig.url` resolves against it — must be absolute), `providerType`, `fastestIntervalMs`, `maxUpdateDelayMs`, `maxFixAgeMs`, `navigationFastestIntervalMs`, `distanceFilterM`, `waitForAccurateLocation`, `aggressiveOemProfile`, `maxRecords`, `stepBatchLatencyMs`, `stationaryGeofenceId`, `stationaryGeofenceOnEnterEvent`, `stationaryGeofenceOnExitEvent`, `foregroundService`, `stopOnTerminate`, `enableHeadless`, `startOnBoot`, `watchdogIntervalMs`, `watchdogThrottleMs`, `wakeLockMs`, `serviceHeartbeatMin`, `powerReportIntervalMin`, `notificationTitle`, `notificationText`, `notificationChannelId`, `notificationChannelName`, `notificationSmallIconResName`, `showSyncStatusInNotification`, `syncNotificationSubText`, `syncNotificationText` |
+| `android` | `baseUrl` (scheme + host; a relative `SyncConfig.url` resolves against it — must be absolute), `providerType`, `fastestIntervalMs`, `maxUpdateDelayMs`, `maxFixAgeMs`, `navigationFastestIntervalMs`, `distanceFilterM`, `waitForAccurateLocation`, `aggressiveOemProfile`, `maxRecords`, `stepBatchLatencyMs`, `stationaryGeofenceId`, `stationaryGeofenceOnEnterEvent`, `stationaryGeofenceOnExitEvent`, `foregroundService`, `stopOnTerminate`, `enableHeadless`, `startOnBoot`, `watchdogIntervalMs`, `watchdogThrottleMs`, `wakeLockMs`, `serviceHeartbeatMin`, `powerReportIntervalMin`, `notificationTitle`, `notificationText`, `notificationChannelId`, `notificationChannelName`, `notificationSmallIconResName`, `showSyncStatusInNotification`, `syncNotificationSubText`, `syncNotificationText`, `showBatterySaverWarning`, `batterySaverWarningText`, `batterySaverActionLabel` |
 
 Three `android` fields are new at the **1.0.10** pin: `waitForAccurateLocation` and
 `aggressiveOemProfile` trade battery for latency on hardware whose background tracking is *late*
@@ -1960,7 +2030,7 @@ Documented defaults: `reset` **true** · `cornerAnchorCapture` **true** · `useS
 `ios.minIntervalMs` / `ios.maxIntervalMs` **1000 / 60000** · `android.waitForAccurateLocation` **true** ·
 `android.stationaryGeofenceId` **`'fieldtrack-stationary'`** · `android.serviceHeartbeatMin` **15**
 (`0` disables) · `android.showSyncStatusInNotification` **false** · `android.syncNotificationText`
-**`'unsynced {pending} · last upload {age}'`**. Anything not listed keeps the native SDK's default.
+**`'unsynced {pending} · last upload {age}'`** · `android.showBatterySaverWarning` **true**. Anything not listed keeps the native SDK's default.
 
 Per-field docs (units, validation, platform notes) ship with the package as TypeScript docblocks in
 `node_modules/@fieldtrack360/react-native-tracker/src/types/config.ts` — your editor shows them on

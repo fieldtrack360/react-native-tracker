@@ -9,6 +9,60 @@ Entries cover the **published plugin** only — the `example/` app is not part o
 changes are not listed. Each release also pins the native SDKs it is built against; those pins are
 listed because upgrading the plugin upgrades them.
 
+## [1.0.21] — 2026-12-17
+
+Pinned native SDKs: iOS **1.0.8** (`c8a0025`) · Android **1.0.11-alpha02**
+
+The Android pin moves. Nothing in an app's code that builds against `1.0.20` needs editing, but the
+Android notification text changes by default while battery saver limits location — see below.
+
+### Changed
+
+- Native SDK pin: Android `1.0.11-alpha01` → `1.0.11-alpha02`.
+- **Android: the notification warns about battery saver (on by default).** While battery saver
+  turns GPS off or throttles location with the screen off, the ongoing notification's description
+  is replaced by a warning, and a tap opens Battery Saver settings. **Your `notificationText` is
+  replaced while it applies**; set `android.showBatterySaverWarning: false` to keep it. The SDK
+  manifest adds a `<queries>` intent for `android.settings.BATTERY_SAVER_SETTINGS`; it merges into
+  your app manifest.
+- **Android: `Tracker.android.wake()` returns `'revived'` in one more case** — the service was up
+  with nothing recording (an OEM kill whose sticky restart lost the capture) and the wake restarted
+  capture. `'alive'` now means capture was running.
+- **Android: a coarse first fix is held.** A session's first fix with accuracy at or worse than
+  `accuracyRecoveryTrust` (25 m by default) is rejected with the new reason `Init Held` instead of
+  becoming the track's origin, up to `maxHardRejectRun` (4) times. Where the first fixes are coarse,
+  the first point arrives up to three fixes later.
+- **Android: a parked device ignores other apps' location requests.** The parked tier's fastest
+  interval now rises with its interval, so a parked phone no longer takes a fix (and a wake lock)
+  every 30 s because another app asked for one. A move every wake path misses is noticed up to one
+  parked interval later.
+- **Android: the vehicular cadence ends after a standstill.** It now also drops once the device
+  has stayed inside `stationaryRadiusM` for `stopTimeoutMin`, even when no fix or activity update
+  reports the stop. The reported motion state is unchanged.
+
+### Added
+
+- **Android: `android.showBatterySaverWarning`, `android.batterySaverWarningText`,
+  `android.batterySaverActionLabel`** — on/off and the wording of the warning above. All optional;
+  absent keys keep the SDK defaults.
+- `Init Held` in the documented `DecisionReason` vocabulary.
+- **Android: `ProviderState.android.locationPowerSaveMode`** (`LocationPowerSaveMode`): what
+  battery saver does to location — `noChange`, `gpsDisabledWhenScreenOff`,
+  `allDisabledWhenScreenOff`, `foregroundOnly`, `throttleRequestsWhenScreenOff` or `unknown`.
+  Bridged from the SDK's `ProviderState`, on `getState()`, `onProviderStateChange()` and the
+  `providerChange` event. Lets an app tell a harmless battery saver from one that cuts screen-off
+  tracking, and prompt the user in its own UI; the README shows opening Battery Saver settings
+  with `Linking.sendIntent`.
+
+### Fixed
+
+- **Android: a silent location stream is rebuilt.** While `MOVING` or `STOP_PENDING`, the 60 s
+  health tick re-registers the location request and forces a fix when the stream has delivered
+  nothing for one interval plus the batch window plus 60 s, backing off 2, 4, 8 then 15 minutes.
+- **Android: capture comes back after an OEM kill.** When a session is open and the service is up
+  with no capture behind it, the health tick resumes capture, with retries backed off 1, 2, 4, 8 then
+  every 15 minutes.
+
 ## [1.0.20] — 2026-10-19
 
 Pinned native SDKs: iOS **1.0.8** (`c8a0025`) · Android **1.0.11-alpha01**

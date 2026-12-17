@@ -4,6 +4,7 @@ import type {
   IntegrityPolicy,
   IntegritySignal,
   LicenseStatus,
+  LocationPowerSaveMode,
   MotionQuality,
   MotionState,
   PermissionTier,
@@ -60,6 +61,9 @@ export type ProviderState = {
     gpsEnabled: boolean;
     networkEnabled: boolean;
     fusedAvailable: boolean;
+    /** What battery saver does to location — see `LocationPowerSaveMode`. Emitted on change via
+     *  `providerChange`. Bridged from plugin 1.0.21. */
+    locationPowerSaveMode: LocationPowerSaveMode;
   };
 };
 
