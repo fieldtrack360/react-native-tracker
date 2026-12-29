@@ -28,9 +28,10 @@ export type CameraFollowMode = 'none' | 'follow' | 'followBearing';
 /** iOS only. */
 export type MotionAuthorization =
   'notDetermined' | 'denied' | 'restricted' | 'authorized';
-/** Android provider selection (config.android.*). */
+/** Android provider selection (config.android.*). Only `fused` needs Google Play services.
+ *  `platformFused` (Android SDK 1.0.12) is Android's own blend, from Android 12; GPS below that. */
 export type LocationProviderType =
-  'fused' | 'gpsOnly' | 'networkOnly' | 'passive';
+  'fused' | 'platformFused' | 'gpsOnly' | 'networkOnly' | 'passive';
 
 /** Android only — the device-integrity layer. What the SDK does when a signal fires: report
  *  nothing, report and stamp the point, or additionally refuse ready()/start() and end an

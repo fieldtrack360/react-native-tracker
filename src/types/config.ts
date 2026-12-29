@@ -172,6 +172,11 @@ export type TrackerConfig = {
      *  scheme and a host. */
     baseUrl?: string;
     providerType?: LocationProviderType;
+    /** With `providerType: 'fused'` on a phone where Google Play services is missing, disabled or
+     *  outdated, capture from Android's own providers instead and report a `diagnostic`. Default
+     *  `true` (Android SDK 1.0.12). `false` makes `start()` return `playServicesUnavailable`.
+     *  Activity recognition and geofence wake-ups need Play services and stay unavailable. */
+    providerFallback?: boolean;
     fastestIntervalMs?: number;
     maxUpdateDelayMs?: number;
     maxFixAgeMs?: number;

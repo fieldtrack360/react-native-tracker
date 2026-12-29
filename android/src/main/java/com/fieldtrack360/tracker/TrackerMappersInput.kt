@@ -241,6 +241,9 @@ fun TrackerMappers.decodeConfig(json: String): TrackerConfig {
     if (block.has("providerType")) {
       providerType(block.optString("providerType"))?.let { geolocation = geolocation.copy(providerType = it) }
     }
+    if (block.has("providerFallback")) {
+      geolocation = geolocation.copy(providerFallback = block.optBoolean("providerFallback"))
+    }
     if (block.has("fastestIntervalMs")) {
       geolocation = geolocation.copy(fastestIntervalMs = block.optLong("fastestIntervalMs"))
     }
@@ -553,6 +556,7 @@ private fun integrityPolicy(value: String?): IntegrityPolicy? = when (value) {
 
 private fun providerType(value: String?): LocationProviderType? = when (value) {
   "fused" -> LocationProviderType.FUSED
+  "platformFused" -> LocationProviderType.PLATFORM_FUSED
   "gpsOnly" -> LocationProviderType.GPS_ONLY
   "networkOnly" -> LocationProviderType.NETWORK_ONLY
   "passive" -> LocationProviderType.PASSIVE

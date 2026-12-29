@@ -191,6 +191,13 @@ extension TrackerImpl {
     onReject("unsupportedOnPlatform", "androidRequestBatteryOptimizationExemption() is Android-only; not available on iOS")
   }
 
+  /// android.openOemBackgroundSettings() — Android-only; rejects on iOS.
+  @objc(androidOpenOemBackgroundSettingsOnResolve:onReject:)
+  public static func androidOpenOemBackgroundSettings(onResolve: @escaping (NSNumber) -> Void,
+                                                      onReject: @escaping (NSString, NSString) -> Void) {
+    onReject("unsupportedOnPlatform", "androidOpenOemBackgroundSettings() is Android-only; not available on iOS")
+  }
+
   /// android.wake() — Android-only (remote wake via FCM); rejects on iOS.
   @objc(androidWakeOnResolve:onReject:)
   public static func androidWake(onResolve: @escaping (NSString) -> Void,

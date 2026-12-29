@@ -262,6 +262,9 @@ export interface Spec extends TurboModule {
   }>;
   androidOpenBatteryOptimizationSettings(): Promise<boolean>;
   androidRequestBatteryOptimizationExemption(): Promise<boolean>;
+  // The phone maker's autostart / background screen. Resolves false when nothing opened: no known
+  // screen on this device, or the ROM refused the launch.
+  androidOpenOemBackgroundSettings(): Promise<boolean>;
   // Remote wake (Android SDK 1.0.10-alpha08). Resolves the WakeResult as a lower-camel string.
   // Static in the SDK: needs no ready(), safe in a cold process (an FCM background handler).
   androidWake(): Promise<string>;

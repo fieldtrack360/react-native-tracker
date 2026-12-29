@@ -177,6 +177,9 @@ class TrackerModule(reactContext: ReactApplicationContext) :
   override fun androidRequestBatteryOptimizationExemption(promise: Promise) =
     TrackerPermissions.requestBatteryOptimizationExemption(this, promise)
 
+  override fun androidOpenOemBackgroundSettings(promise: Promise) =
+    TrackerPermissions.openOemBackgroundSettings(this, promise)
+
   override fun androidWake(promise: Promise) =
     LifecycleModule.wake(this, promise)
 

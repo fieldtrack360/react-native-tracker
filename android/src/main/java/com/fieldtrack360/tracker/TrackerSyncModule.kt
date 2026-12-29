@@ -151,6 +151,18 @@ class TrackerSyncModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  // androidClearConfiguration() — forgets the POINTS config and deletes the encrypted copy that
+  // SyncConfig.persistConfig keeps on the device. For sign-out. Tracking and queued rows are
+  // untouched; the log channel stops too when it was derived from this config.
+  override fun androidClearConfiguration(promise: Promise) {
+    try {
+      sync.clearConfiguration()
+      promise.resolve(null)
+    } catch (t: Throwable) {
+      promise.reject("internalError", t.message ?: "clearConfiguration failed", t)
+    }
+  }
+
   // androidLog(entry) — one host entry, recorded as type MESSAGE. `level` is the wire vocabulary;
   // an unrecognised one is the host's own bad argument and rejects rather than being silently
   // downgraded to INFO, because a level that does not mean what the caller wrote is a filtering

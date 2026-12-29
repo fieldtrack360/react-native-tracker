@@ -140,7 +140,9 @@ const ios = {
   onSyncEvent,
 };
 
-// ── android.* — the session-log channel (Android SDK 1.0.10) ─────────────────────
+// ── android.* — clearConfiguration(), and the session-log channel (Android SDK 1.0.10) ──
+// clearConfiguration() acts on the POINTS channel. Everything below is about the other one:
+//
 // A SECOND diagnostic channel: its own endpoint, its own database file, its own worker. The iOS
 // SDK has no counterpart, so every call here REJECTS `unsupportedOnPlatform` on iOS — the same
 // contract as `Tracker.android.*`.
@@ -152,6 +154,16 @@ const ios = {
 // rather than retried forever, and a refusal of the channel itself (401/403, or 404/405/501 for
 // "no endpoint here") halts shipping while KEEPING the buffer.
 const android = {
+  /** Forget the upload config and delete the encrypted copy `android.persistConfig` keeps on the
+   *  device (Android SDK 1.0.12). **Call it when a user signs out**, or their credential stays on
+   *  disk and a restarted process keeps uploading with it.
+   *
+   *  Tracking and unsent rows are untouched: call `Tracker.stop()` as well to end the session.
+   *  Rows still queued go out under whatever is configured next. */
+  clearConfiguration(): Promise<void> {
+    return TrackerSyncNative.androidClearConfiguration();
+  },
+
   /** Turn the channel on. With no argument it FOLLOWS the points endpoint — the origin of the
    *  `SyncConfig` already in force plus `v1/logs/batch`, inheriting `device_id` and the points
    *  headers — which is the intended use; a different `deviceId` would produce two unrelated

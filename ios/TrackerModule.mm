@@ -474,6 +474,13 @@ static NSDictionary *RCTTrackerTrackOptionsDict(JS::NativeTracker::TrackOptionsW
                                                           onReject:^(NSString *code, NSString *message) { reject(code, message, nil); }];
 }
 
+- (void)androidOpenOemBackgroundSettings:(RCTPromiseResolveBlock)resolve
+                                  reject:(RCTPromiseRejectBlock)reject
+{
+  [TrackerImpl androidOpenOemBackgroundSettingsOnResolve:^(NSNumber *v) { resolve(v); }
+                                                onReject:^(NSString *code, NSString *message) { reject(code, message, nil); }];
+}
+
 - (void)androidWake:(RCTPromiseResolveBlock)resolve
              reject:(RCTPromiseRejectBlock)reject
 {

@@ -29,8 +29,13 @@ object TrackerLaunch {
     // Runs against the flags the LAST session persisted — there is no JS yet to hand config down.
     // A later JS ready() calls install() again with the real config.
     TrackerHeadlessDispatcher.install(app)
+    // On the calling thread, not inside the launch: for a host that removed WorkManager's
+    // initializer without implementing Configuration.Provider, getInstance() (Android SDK 1.0.12)
+    // initialises WorkManager before a scheduled job can crash the app — but only when called from
+    // Application.onCreate itself. It is cheap: it opens no database and touches no disk.
+    val tracker = Tracker.getInstance(app)
     scope.launch {
-      Tracker.getInstance(app).ready(TrackerConfig())
+      tracker.ready(TrackerConfig())
     }
   }
 }

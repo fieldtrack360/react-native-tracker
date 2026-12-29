@@ -132,6 +132,19 @@ object TrackerPermissions {
     launch(module, intent, "requestBatteryOptimizationExemption", promise)
   }
 
+  // The phone maker's autostart / background screen. Null intent = no known screen on this device.
+  // These are private OEM activities, and a ROM can refuse one with a SecurityException the SDK
+  // cannot predict, so a refused launch resolves false as well: either way nothing opened, and the
+  // host's fallback (openAppSettings) is the same.
+  fun openOemBackgroundSettings(module: TrackerModule, promise: Promise) {
+    val intent = pmOf(module).oemBackgroundSettingsIntent()
+    if (intent == null) {
+      promise.resolve(false)
+      return
+    }
+    launch(module, intent, "openOemBackgroundSettings", promise, falseWhenRefused = true)
+  }
+
   // ---- iOS-only → reject on Android ----
 
   fun iosOnly(method: String, promise: Promise) {
@@ -142,7 +155,13 @@ object TrackerPermissions {
 
   // Settings-style intents: from the current Activity when there is one (better Back behaviour),
   // otherwise from the application context with NEW_TASK. Resolves true once started.
-  private fun launch(module: TrackerModule, intent: Intent, method: String, promise: Promise) {
+  private fun launch(
+    module: TrackerModule,
+    intent: Intent,
+    method: String,
+    promise: Promise,
+    falseWhenRefused: Boolean = false,
+  ) {
     UiThreadUtil.runOnUiThread {
       try {
         val activity = module.appContext.currentActivity
@@ -153,7 +172,11 @@ object TrackerPermissions {
         }
         promise.resolve(true)
       } catch (t: Throwable) {
-        promise.reject("internalError", t.message ?: "$method failed", t)
+        if (falseWhenRefused) {
+          promise.resolve(false)
+        } else {
+          promise.reject("internalError", t.message ?: "$method failed", t)
+        }
       }
     }
   }

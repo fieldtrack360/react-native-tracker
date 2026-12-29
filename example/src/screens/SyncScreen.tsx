@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { TrackerSync } from '@fieldtrack360/react-native-tracker';
 import { font, spacing, useTheme } from '../theme';
 import {
@@ -67,6 +67,7 @@ export function SyncScreen() {
   /// the only sync outcome that tears the uploader down.
   const [bearerToken, setBearerToken] = useState('');
   const [autoSync, setAutoSync] = useState(true);
+  const [keepTrackingOn401, setKeepTrackingOn401] = useState(false);
 
   /// In the provider, not here: this screen unmounts every time the tester leaves the tab, Home
   /// reads the same flag to say whether sync is wired, and a restart re-applies the configuration
@@ -156,6 +157,7 @@ export function SyncScreen() {
       url: endpoint,
       bearerToken: bearerToken !== '' ? bearerToken : undefined,
       autoSync,
+      keepTrackingOn401,
     });
     if (error) {
       setLastResult(`not configured: ${error}`);
@@ -167,6 +169,19 @@ export function SyncScreen() {
       `${endpoint}${liveSessionId ? ` session ${liveSessionId.slice(0, 8)}` : ''}`
     );
     await refreshPending();
+  };
+
+  /// What a host calls at sign-out. Deletes the SDK's encrypted copy of the configuration as well;
+  /// tracking and the queued rows stay.
+  const signOut = async () => {
+    try {
+      await TrackerSync.android.clearConfiguration();
+      clearConfiguration();
+      setLastResult('configuration cleared');
+      tracking.note('SYNC', 'clearConfiguration');
+    } catch (error) {
+      setLastResult(String(error));
+    }
   };
 
   /// Drains now and reports what happened. `syncNow()` awaits the outcome, unlike `requestSync()`,
@@ -250,6 +265,15 @@ export function SyncScreen() {
           labelStyle={styles.toggleLabel}
         />
 
+        {Platform.OS === 'android' ? (
+          <ToggleRow
+            label="Keep tracking on a 401"
+            isOn={keepTrackingOn401}
+            onToggle={() => setKeepTrackingOn401((value) => !value)}
+            labelStyle={styles.toggleLabel}
+          />
+        ) : null}
+
         <ActionButton
           title="Configure"
           glyph="✓"
@@ -257,6 +281,13 @@ export function SyncScreen() {
           disabled={endpoint === ''}
           onPress={() => void configure()}
         />
+        {Platform.OS === 'android' ? (
+          <ActionButton
+            title="Clear configuration"
+            glyph="✕"
+            onPress={() => void signOut()}
+          />
+        ) : null}
 
         <FactRow
           name="Status"

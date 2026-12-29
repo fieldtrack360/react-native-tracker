@@ -189,4 +189,7 @@ dependencies {
     } else {
         implementation jscFlavor
     }
+
+    // For Configuration.Provider on MainApplication. The version the Tracker SDK resolves.
+    implementation("androidx.work:work-runtime:2.10.2")
 }

@@ -137,9 +137,11 @@ override fun onCreate() {
 from JS re-applies real config and is safe. It becomes **required**, not optional, if you use
 [headless events](#headless-events--android-only).
 
-**3 — (Recommended) take WorkManager off the cold-start path.** A manifest block, no Kotlin. In
-`android/app/src/main/AndroidManifest.xml`, add the `tools` namespace to `<manifest>` and this inside
-`<application>`:
+**3 — (Recommended) take WorkManager off the cold-start path.** It has two halves: **do both or
+neither.** With only the first, a scheduled job can crash your app at launch.
+
+First half — in `android/app/src/main/AndroidManifest.xml`, add the `tools` namespace to `<manifest>`
+and this inside `<application>`:
 
 ```xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -159,26 +161,7 @@ from JS re-applies real config and is safe. It becomes **required**, not optiona
 </manifest>
 ```
 
-WorkManager otherwise initialises itself from a `ContentProvider` on the main thread of **every cold
-start**, before `Application.onCreate`. The tracking service is started with
-`startForegroundService()`, and the platform's ~10 second start-foreground deadline opens at that
-call — while the process is very often starting cold to answer it (sticky restart, boot, OEM
-revival). Overrun it and the system kills the app with
-`ForegroundServiceDidNotStartInTimeException`, which the SDK cannot catch.
-
-**The SDK alone does not need `Configuration.Provider`.** Since Android SDK `1.0.10-alpha06` it
-initialises WorkManager with the default configuration the first time *it* needs a handle. That
-covers the SDK and nothing else: WorkManager only honours `Configuration.Provider` on your
-`Application` class, so no library can supply it for you.
-
-**Any other WorkManager user in your app needs `Configuration.Provider` alongside the block.** Your
-own workers, or a library such as `@notifee/react-native` or `react-native-maps` tile caching, can
-call `WorkManager.getInstance()` before the SDK has, and that call throws
-`IllegalStateException: WorkManager is not initialized properly`. Some libraries catch it and fail
-silently. Notifee does exactly that when Android starts the app in the background to deliver a
-notification-blocked broadcast: the event is dropped, and `onBackgroundEvent` never sees
-`APP_BLOCKED` / `CHANNEL_BLOCKED`. Implementing the provider makes WorkManager initialise lazily on
-the first call from *any* caller and keeps the cold-start saving:
+Second half — implement `Configuration.Provider` on your `Application`:
 
 ```kotlin
 // android/app/src/main/java/.../MainApplication.kt
@@ -198,9 +181,25 @@ class MainApplication : Application(), ReactApplication, Configuration.Provider 
 implementation("androidx.work:work-runtime:2.10.2")
 ```
 
-If you cannot tell whether anything else uses WorkManager, add the provider anyway or leave the
-block out — both are safe. The block without the provider is safe only when the SDK is the sole
-WorkManager user.
+**Why the first half.** WorkManager otherwise initialises itself from a `ContentProvider` on the main
+thread of **every cold start**, before `Application.onCreate`. The tracking service is started with
+`startForegroundService()`, and the platform's ~10 second start-foreground deadline opens at that
+call — while the process is very often starting cold to answer it (sticky restart, boot, OEM
+revival). Overrun it and the system kills the app with
+`ForegroundServiceDidNotStartInTimeException`, which the SDK cannot catch.
+
+**Why the second half.** To run a scheduled job while your app is closed, Android starts your process
+and then WorkManager's own job service, which asks for WorkManager at once. With the initializer gone
+and no provider, there is none, and the app crashes with `IllegalStateException: WorkManager needs to
+be initialized via a ContentProvider#onCreate() or an Application#onCreate()`. Your own workers, and
+libraries such as `@notifee/react-native`, hit the same missing instance.
+
+> **Earlier versions of this README said the SDK alone does not need `Configuration.Provider`. That
+> was wrong.** If you added the block without the interface, add the interface. Until you do, Android
+> SDK `1.0.12` closes the gap itself and logs a warning, but only when `TrackerLaunch.ready(this)` runs
+> in `Application.onCreate` (step 2).
+
+If you cannot add the interface, leave the manifest block out. The SDK works either way.
 
 **Nothing else is required.** The foreground service, the boot receiver, the activity/geofence receivers and
 every permission merge in from the AAR manifest — see [Permissions](#permissions).
@@ -380,10 +379,11 @@ wins over a stale one left on disk.
 | Wrong bundle / malformed token blocks `ready()` | **yes** (`licenseBundleMismatch`, `licenseInvalid`) | **no** |
 | Server says revoked / expired | stops tracking (`licenseRevoked`, `licenseExpired`) | stops tracking (same two codes) |
 
-**Do not gate your UI on `ready()` returning a licence error — it never will on Android.** A build
-with no token at all starts and tracks normally there; the only enforcement left is the online
-revocation check, which reports `licenseRevoked` / `licenseExpired` **after** startup. If you need
-a hard "unlicensed" state on both platforms, own that check yourself.
+**Do not gate your UI on `ready()` returning a licence error.** On Android a build with no token at
+all starts and tracks normally; the only enforcement left is the online revocation check, which
+reports `licenseRevoked` / `licenseExpired` **after** startup, and from `ready()` on later launches
+while that verdict stands. If you need a hard "unlicensed" state on both platforms, own that check
+yourself.
 
 `licenseMissing` and `licenseBundleMismatch` are therefore **iOS-only in practice**. They remain in
 the `ErrorCode` union because the Android enum still declares them, but nothing on Android emits
@@ -458,8 +458,11 @@ server whether the token has been revoked or expired since it was issued, and st
 `licenseRevoked` / `licenseExpired` if so. You wire nothing up for it. What is Android-only is the
 **readback surface** below — the `licenseChecked` event and the two `Tracker.android.*` calls.
 
-It runs shortly after every `ready()` and every 12 hours after that, never blocks `ready()`, and is
-**fail-open** — a server outage never stops a paying customer.
+It runs shortly after every `ready()` and every 12 hours after that, and is **fail-open** — a server
+outage never stops a paying customer. It does not block `ready()`, with one exception on Android: when
+the stored verdict is revoked or expired, `ready()` asks the server again for up to 5 seconds, so a
+renewed licence works on the next `ready()` (Android SDK 1.0.12). A licence already stopped stays
+stopped while offline.
 
 ```ts
 Tracker.onTrackerEvent((event) => {
@@ -607,6 +610,31 @@ Play policy (a core feature that cannot work under Doze). Without it,
 `requestBatteryOptimizationExemption()` resolves `false` rather than launching an intent that throws
 on some OEMs and silently does nothing on others. Re-read `getBackgroundRestrictions()` when your
 screen regains focus to reflect what the user changed.
+
+### OEM autostart — Android only
+
+Xiaomi, OPPO, realme, OnePlus, vivo, Huawei, Honor, Tecno, Infinix and others add their own switch for
+whether an app may start or run in the background. The battery exemption does not cover it. While it
+is off the ROM may kill tracking and block the restart. No app can turn it on or read its state, so
+ask the user, and open the screen for them:
+
+```ts
+async function openAutostart() {
+  // false = nothing opened: this phone has no known screen, or the ROM refused it.
+  if (!(await Tracker.android.openOemBackgroundSettings())) {
+    await Tracker.permissions.openAppSettings();
+  }
+}
+```
+
+- Tell the user what to change: **Autostart** (or Auto-launch) on, and battery set to **No
+  restrictions**. On Samsung the call opens the battery screen; there it is *Never sleeping apps* and
+  **Unrestricted**.
+- Ask once, before the first session, and remember yourself that you asked. Keep a permanent button in
+  your settings screen too.
+- It returns `false` on phones with no such switch (Pixel, Motorola, Nokia, Sony).
+- Autostart reduces kills; it does not rule them out. Add [remote wake](#remote-wake-fcm--android-only).
+- Do not test with **Force stop**: Android then blocks every restart until the user opens the app.
 
 ### Remote wake (FCM) — Android only
 
@@ -889,6 +917,10 @@ if (fix.ok) {
 with a session open this adds a judged point to it — nothing is bypassed, but a screen that asks
 "where am I" grows the user's track each time it opens. Android's one-shot is snapshot-only: never
 accepted, persisted, added to the odometer, or emitted.
+
+**On Android the fix can be up to 2 minutes old.** When no fresh fix arrives in time, Android SDK
+1.0.12 returns the last known one instead of `fixTimeout`, if it is at most 2 minutes old. It keeps its
+own `timeMs`: check it where the position must be current, such as an attendance check-in.
 
 ### Battery
 
@@ -1373,7 +1405,7 @@ switch (result.kind) {
   case 'uploaded':   console.log(result.count); break;
   case 'empty':      break;
   case 'retry':      console.log('will retry:', result.reason); break;
-  case 'authExpired': /* 401 — refresh credentials and reconfigure */ break;
+  case 'authExpired': /* 401 — see "When the token expires" below */ break;
   case 'forbidden':   /* Android only, 403 — reconfigure; the queue is intact */ break;
 }
 
@@ -1402,6 +1434,8 @@ const unsub = TrackerSync.onSyncEvent((e) => console.log(e.type));
 | `ios.autoSyncCoalesceSec` | `number` | SDK default | Coalesces auto-sync triggers |
 | `android.requiresUnmeteredNetwork` | `boolean` | SDK default | Android gate: **unmetered only** — not the same policy as the iOS gate |
 | `android.syncLogs` | `boolean` | `true` | Also set up the [session-log channel](#session-logs--android-only) |
+| `android.persistConfig` | `boolean` | `true` | Keeps an **encrypted copy of this config, `headers` included,** on the device — see [below](#credentials-on-the-device-and-sign-out--android-only) |
+| `android.onAuthExpired` | `'stopTrackingAndClear' \| 'pauseUploadsKeepTracking'` | `'stopTrackingAndClear'` | What a 401 does — see [below](#when-the-token-expires--android-only) |
 | `android.gzipRequestBody` | `boolean` | `false` | Sends `Content-Encoding: gzip`. Turn on only once your endpoint decompresses — otherwise it answers 400 or stores compressed bytes |
 | `android.allowCleartext` | `boolean` | `false` | Permit `http://`. Without it an `http://` url fails at runtime and retries forever. Loopback hosts (`localhost`, `127.0.0.1`, `::1`, `10.0.2.2`) are exempt. Local development only |
 | `android.timeouts` | `{ connectMs?, readMs?, writeMs? }` | `5000` / `30000` / `20000` | Each must be `> 0` |
@@ -1448,8 +1482,8 @@ unset the body is byte-identical to a build without it, so an existing backend n
   naming the key, rather than failing hours later mid-drain.
 
 `forbidden` is **Android only** (the iOS SDK has no such case) and is deliberately not folded onto
-`authExpired`. A 401 is a teardown — Android stops tracking, clears the queue and forgets the config
-— while a 403 keeps tracking running and every queued row intact, and only halts the retry loop.
+`authExpired`. By default a 401 is a teardown — Android stops tracking, clears the queue and forgets
+the config — while a 403 keeps tracking running and every queued row intact, and only halts the retry loop.
 Recover from it by calling `configure()` again with a credential allowed to write that endpoint; a
 re-login and a wipe would be the wrong reaction to what is usually a scope or permission problem.
 
@@ -1462,6 +1496,59 @@ still reports itself through `httpResponse`.) Android also replays the last exch
 subscriber, so the first event after subscribing may describe a drain that finished earlier; iOS
 replays nothing. `TrackerSync.ios.onSyncEvent` remains as a
 deprecated alias for the same function.
+
+### Credentials on the device and sign-out — Android only
+
+From Android SDK 1.0.12 the SDK keeps an encrypted copy of your `SyncConfig`, **including `headers`**,
+so uploads carry on after Android kills the app. Before, a session that came back by itself recorded
+points and uploaded none until somebody opened the app, because `configure()` runs in your JS. The copy
+is sealed with a key in `AndroidKeyStore` that cannot leave the phone.
+
+**Call `clearConfiguration()` when a user signs out.** Otherwise their credential stays on the device
+and a restarted process keeps uploading with it:
+
+```ts
+async function signOut() {
+  await Tracker.stop();
+  if (Platform.OS === 'android') {
+    await TrackerSync.android.clearConfiguration();   // rejects unsupportedOnPlatform on iOS
+  }
+}
+```
+
+It leaves queued rows alone, and they go out under whatever is configured next. If the next login can
+be a different user, upload them with `syncNow()` first.
+
+- A `configure()` you make always replaces the stored copy. A 401 or a 403 deletes it.
+- **Do not call `configure()` before you have a credential.** The server answers 401, and by default
+  that stops tracking and deletes every unsent row.
+- Set `android.persistConfig: false` if a credential must not reach disk in any form.
+
+### When the token expires — Android only
+
+By default a 401 ends the session and **deletes every row not yet uploaded**. That is right when the
+credential is the user. When a token can simply expire mid-shift, pause instead:
+
+```ts
+await TrackerSync.configure({
+  url: 'https://api.example.com/v1/location/batch',
+  headers: { Authorization: `Bearer ${token}` },
+  android: { onAuthExpired: 'pauseUploadsKeepTracking' },
+});
+
+TrackerSync.onSyncEvent(async (e) => {
+  if (e.type === 'httpResponse' && e.statusCode === 401) {
+    const fresh = await refreshToken();                 // yours
+    if (!fresh) return;                                 // signed out: do not configure again
+    await TrackerSync.configure({ /* same config, fresh token */ });
+  }
+});
+```
+
+Tracking goes on and rows stay queued until the next `configure()`, which uploads them. While your JS
+is not running the rows wait until the app is opened. `syncNow()` reports `authExpired` under both
+policies. A 401 for a credential the SDK restored from its stored copy always pauses, whatever the
+policy.
 
 ### Session logs — Android only
 
@@ -1694,6 +1781,7 @@ import Tracker, { TrackerSync, TrackMapView, LiveTrackMapView, onTrackerEvent } 
 | `getBackgroundRestrictions()` | — | `Promise<BackgroundRestrictions>` |
 | `openBatteryOptimizationSettings()` | — | `Promise<boolean>` |
 | `requestBatteryOptimizationExemption()` | — | `Promise<boolean>` — `false` and nothing shown when `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is not in your manifest or the exemption is already held |
+| `openOemBackgroundSettings()` | — | `Promise<boolean>` — `false` when nothing opened: no known autostart screen on this phone, or the ROM refused it. See [OEM autostart](#oem-autostart--android-only) |
 | `wake()` | — | `Promise<WakeResult>` — remote wake from a high-priority FCM data message; needs no `ready()`, never starts a session. See [Remote wake (FCM)](#remote-wake-fcm--android-only) |
 
 ### Subscriptions
@@ -1756,6 +1844,7 @@ one.
 | `pendingCount()` | — | `Promise<TrackerResult<number>>` | |
 | `onSyncEvent(cb)` | `(e: SyncEvent) => void` | `() => void` | Both platforms; only `httpResponse` is emitted on Android |
 | `ios.onSyncEvent(cb)` | `(e: SyncEvent) => void` | `() => void` | **Deprecated** alias for `onSyncEvent` |
+| `android.clearConfiguration()` | — | `Promise<void>` | **Android only**; rejects `unsupportedOnPlatform` on iOS. Forgets the config and deletes the stored copy — call it at sign-out. Tracking and queued rows are untouched |
 
 Session logs — **Android only**, Android SDK 1.0.10. Every one of these rejects
 `unsupportedOnPlatform` on iOS. Since Android SDK 1.0.10-alpha02 the channel is set up by
@@ -1941,6 +2030,8 @@ type SyncConfig = {
           backoffInitialSec?: number; backoffCeilingSec?: number; autoSyncCoalesceSec?: number };
   android?: { requiresUnmeteredNetwork?: boolean;   // the two network gates are NOT the same field
               syncLogs?: boolean;                    // default TRUE — configure() derives the log channel
+              persistConfig?: boolean;               // default TRUE — encrypted copy, headers included
+              onAuthExpired?: 'stopTrackingAndClear' | 'pauseUploadsKeepTracking';   // default: the first
               gzipRequestBody?: boolean;             // default false
               allowCleartext?: boolean;              // default false
               timeouts?: { connectMs?: number; readMs?: number; writeMs?: number } };
@@ -1982,7 +2073,7 @@ type LogSyncResult =
 `MotionAuthorization` `'notDetermined'|'denied'|'restricted'|'authorized'` (iOS) ·
 `TrackingMode` `'continuous'|'adaptive'|'motionOnly'` · `MockPolicy` `'flag'|'reject'|'allow'` ·
 `DesiredAccuracy` `'high'|'balanced'|'low'` · `AccuracyProfile` `'strict'|'balanced'|'relaxed'|'custom'` ·
-`LocationProviderType` `'fused'|'gpsOnly'|'networkOnly'|'passive'` (Android) ·
+`LocationProviderType` `'fused'|'platformFused'|'gpsOnly'|'networkOnly'|'passive'` (Android) ·
 `MotionQuality` `'full'|'degraded'|'poor'` · `MovementStatus` `'steady'|'moving'` ·
 `SegmentType` `'travel'|'stop'|'gap'` (`gap` iOS only) · `Smoothing` `'none'|'spline'|'bezier'` ·
 `CameraFollowMode` `'none'|'follow'|'followBearing'` ·
@@ -2000,7 +2091,7 @@ Field types follow the naming: a unit suffix (`…Ms`, `…Sec`, `…Min`, `…M
 `…Days`, `…Rows`, `…Capacity`, `…Steps`, `…G`) is a `number` in that unit; `use…`, `persist…`,
 `enable…`, `show…`, `stopOn…`, `startOn…`, `disable…`, `wait…` and on/off names (`adaptiveCadence`,
 `turnBurst`, `navigationMode`, `activityRecognition`, `cornerAnchorCapture`, `foregroundService`,
-`backgroundLocationIndicator`, `aggressiveOemProfile`, `speedAdaptiveCadence`) are `boolean`;
+`backgroundLocationIndicator`, `aggressiveOemProfile`, `speedAdaptiveCadence`, `providerFallback`) are `boolean`;
 `notification…`, `…Event`, `…Id`, `license`, `baseUrl` are `string`. Exceptions: `…ConfidenceMin`
 fields are `number` confidence **minimums** (not minutes), and `maxRecords` is a `number`. Enum-typed fields:
 `trackingMode: TrackingMode`, `desiredAccuracy` / `ios.stationaryAccuracy: DesiredAccuracy`,
@@ -2016,7 +2107,7 @@ fields are `number` confidence **minimums** (not minutes), and `maxRecords` is a
 | Persistence | `maxDaysToPersist`, `persistRawFixes`, `rawFixRingCapacity`, `persistRawPoints`, `rawPointRingCapacity`, `persistDecisions`, `decisionRetentionDays`, `decisionMaxRows` |
 | Service | `healthLoopMs`, `backstopIntervalMin`, `deadTrackerMovingMin`, `deadTrackerStationaryMin` |
 | `ios` | `backgroundLocationIndicator`, `stillConfidenceMin`, `useSignificantLocationChange`, `useStationaryFence`, `stationaryAccuracy`, `speedAdaptiveCadence`, `targetSpacingM`, `minIntervalMs`, `maxIntervalMs`, `significantMotionSteps`, `significantMotionAccelG`, `significantMotionAccelSustainMs`, `stationaryGeofenceId` (must carry the reserved `tracker-stationary` prefix), `stationaryGeofenceOnExitEvent` |
-| `android` | `baseUrl` (scheme + host; a relative `SyncConfig.url` resolves against it — must be absolute), `providerType`, `fastestIntervalMs`, `maxUpdateDelayMs`, `maxFixAgeMs`, `navigationFastestIntervalMs`, `distanceFilterM`, `waitForAccurateLocation`, `aggressiveOemProfile`, `maxRecords`, `stepBatchLatencyMs`, `stationaryGeofenceId`, `stationaryGeofenceOnEnterEvent`, `stationaryGeofenceOnExitEvent`, `foregroundService`, `stopOnTerminate`, `enableHeadless`, `startOnBoot`, `watchdogIntervalMs`, `watchdogThrottleMs`, `wakeLockMs`, `serviceHeartbeatMin`, `powerReportIntervalMin`, `notificationTitle`, `notificationText`, `notificationChannelId`, `notificationChannelName`, `notificationSmallIconResName`, `showSyncStatusInNotification`, `syncNotificationSubText`, `syncNotificationText`, `showBatterySaverWarning`, `batterySaverWarningText`, `batterySaverActionLabel` |
+| `android` | `baseUrl` (scheme + host; a relative `SyncConfig.url` resolves against it — must be absolute), `providerType`, `providerFallback` (default **true**: with `fused` on a phone without Google Play services, capture from Android's own providers), `fastestIntervalMs`, `maxUpdateDelayMs`, `maxFixAgeMs`, `navigationFastestIntervalMs`, `distanceFilterM`, `waitForAccurateLocation`, `aggressiveOemProfile`, `maxRecords`, `stepBatchLatencyMs`, `stationaryGeofenceId`, `stationaryGeofenceOnEnterEvent`, `stationaryGeofenceOnExitEvent`, `foregroundService`, `stopOnTerminate`, `enableHeadless`, `startOnBoot`, `watchdogIntervalMs`, `watchdogThrottleMs`, `wakeLockMs`, `serviceHeartbeatMin`, `powerReportIntervalMin`, `notificationTitle`, `notificationText`, `notificationChannelId`, `notificationChannelName`, `notificationSmallIconResName`, `showSyncStatusInNotification`, `syncNotificationSubText`, `syncNotificationText`, `showBatterySaverWarning`, `batterySaverWarningText`, `batterySaverActionLabel` |
 
 Three `android` fields are new at the **1.0.10** pin: `waitForAccurateLocation` and
 `aggressiveOemProfile` trade battery for latency on hardware whose background tracking is *late*
@@ -2241,14 +2332,16 @@ Fetch-script environment variables (all optional):
 | Session stops when the app is swiped away | `android.stopOnTerminate` — and check the notification permission: a suppressed foreground-service notification makes the OS more willing to kill the app |
 | Gap of several minutes after a swipe from recents on MIUI/ColorOS/Funtouch/OxygenOS | Those ROMs kill the process after the swipe. From `1.0.18` (Android SDK `1.0.10-alpha09`) the SDK arms a restore ~5 s later and logs the `diagnostic` "task removed from recents during an active session; fast restore armed". It is only that fast with an exact alarm — declare `SCHEDULE_EXACT_ALARM` in your own manifest (on Android 14+ the user must also allow *Alarms & reminders* in app settings). A ROM that treats the swipe as a force stop cancels the alarm too; have the user lock the app in recents |
 | Crash: `ForegroundServiceDidNotStartInTimeException` — "Context.startForegroundService() did not then call Service.startForeground()" | The process started cold to answer the service start and ran out of the ~10 s deadline before the service was constructed. Take WorkManager's initializer off the cold-start path — [Android setup](#android-setup) step 3 — and keep other work out of `Application` attach/`onCreate` |
-| `IllegalStateException: WorkManager is not initialized properly…` in logcat, or a library's background work silently not running | The WorkManager block from [Android setup](#android-setup) step 3 is in the manifest, but `Application` does not implement `Configuration.Provider`, and a library other than the SDK (e.g. Notifee) reached WorkManager first. Add the provider, or remove the block |
+| App crashes at launch, or a library's background work silently does not run: `IllegalStateException: WorkManager needs to be initialized…` / `WorkManager is not initialized properly…` | The WorkManager block from [Android setup](#android-setup) step 3 is in the manifest, but `Application` does not implement `Configuration.Provider`. Add the interface, or remove the block |
+| Tracking stopped and the unsent points are gone | The upload endpoint answered 401. That is the default — see [When the token expires](#when-the-token-expires--android-only) |
+| Points recorded but not uploaded after the phone kills the app | `android.persistConfig: false`, or a stored token that has expired. See [Credentials on the device](#credentials-on-the-device-and-sign-out--android-only) |
 | Tracking stops an hour into a session on an OEM build, no error | Battery policy. `Tracker.android.getBackgroundRestrictions()` — `degraded` is `true` when the app is background-restricted or in the rare/restricted standby bucket. Offer `requestBatteryOptimizationExemption()` / `openBatteryOptimizationSettings()`, see [Battery optimisation](#battery-optimisation--android-only) |
-| Long straight lines on the map, with nothing recorded in between | The process was frozen, killed or in Doze. Look in the session log for `ProcessExit` (`o-kill`, `PACKAGE_UPDATED`) and gaps between `DEVICE_LOCATION` re-inits. Exempt the app from battery optimisation and enable the OEM auto-launch toggle; wire [remote wake](#remote-wake-fcm--android-only); draw time gaps as breaks on your map, not as travel |
+| Long straight lines on the map, with nothing recorded in between | The process was frozen, killed or in Doze. Look in the session log for `ProcessExit` (`o-kill`, `PACKAGE_UPDATED`) and gaps between `DEVICE_LOCATION` re-inits. Exempt the app from battery optimisation and enable the [OEM autostart switch](#oem-autostart--android-only); wire [remote wake](#remote-wake-fcm--android-only); draw time gaps as breaks on your map, not as travel |
 | `unknown_geofence:fieldtrack-stationary`, then minutes with no points while driving | Fixed from `1.0.17` (Android SDK `1.0.10-alpha08`): the stationary wake fence could stay registered with Play Services after the SDK lost its record of it, and the exit was dropped. Upgrade the package |
 | Server sends idle pushes but `last_seen` never moves | Nothing calls `Tracker.android.wake()`, the message has a `notification` block, or it is not high priority. Send data-only, high-priority messages, see [Remote wake (FCM)](#remote-wake-fcm--android-only) |
 | `remote wake: NO_SESSION` in the log | The push arrived, but no session was open. Expected after end of day or sign-out — stop pushing to that device |
 | `remote wake: REFUSED` in the log | The platform refused the foreground-service start — usually a normal-priority message, or an OEM rule. Confirm `"priority": "high"`; the SDK retries on its own restore path |
-| `playServicesUnavailable` | The device has no usable Google Play services; the fused provider is unavailable |
+| `playServicesUnavailable` | The device has no usable Google Play services, and either `android.providerFallback` is `false` or it has no GPS provider. Leave `providerFallback` at its default |
 | Background points arrive in clumps a minute late, then catch up | OS batching, not a dead provider — the default `android.maxUpdateDelayMs` lets the OS hold a fix for a full interval. Set `android.aggressiveOemProfile: true` (Android SDK 1.0.10) for the whole latency trade, or `android.maxUpdateDelayMs: 0` for that half alone. Set `deliveryStalenessMs` to have lateness reported as a `diagnostic` event so you can tell this apart from a provider that has stopped |
 | Nothing recovers the service on MIUI/HyperOS at the *Restricted* battery setting | `JobScheduler` does not run there at all, which takes out `backstopIntervalMin` and the restore worker together. `android.serviceHeartbeatMin` (Android SDK 1.0.10, default 15) is an `AlarmManager` chain on a separate subsystem. Declaring `SCHEDULE_EXACT_ALARM` in your own manifest upgrades it to an exact alarm, which on API 31+ is also what makes it eligible to start the foreground service — the SDK will not declare that permission on your behalf |
 | `NoClassDefFoundError: Failed resolution of: Lokhttp3/internal/Util;` on the first cookie-bearing request | A split OkHttp family. The SDK links OkHttp 5, which deleted that internal class, and Gradle's conflict resolution raises the `okhttp` module alone — React Native's `okhttp-urlconnection` 4.x stays behind and its `JavaNetCookieJar` calls into the removed class. Fixed by the pinned Android SDK from `1.0.9`, which constrains `okhttp-urlconnection` to the core jar's version. If your own build forces OkHttp versions, align both artifacts yourself. A `-dontwarn okhttp3.**` keep rule is the wrong fix — it turns the build-time error into this crash |

@@ -107,6 +107,10 @@ export interface Spec extends TurboModule {
   // androidConfigureLogs() resumes shipping what is still in it.
   androidDisableLogSync(): Promise<void>;
 
+  // Forgets the POINTS config and deletes the encrypted copy kept by android.persistConfig (Android
+  // SDK 1.0.12). For sign-out; tracking and queued rows are untouched. iOS REJECTS.
+  androidClearConfiguration(): Promise<void>;
+
   // log(level, tag, message, code?, data?) — one host entry, recorded as type `message`. `data`
   // must be a JSON structure (object or array) as a STRING; anything else is dropped by the SDK
   // rather than stored as a bare scalar. Recorded synchronously and forwarded only, so this

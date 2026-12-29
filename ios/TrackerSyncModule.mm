@@ -126,6 +126,12 @@
   TRACKER_SYNC_REJECT_ANDROID_ONLY(androidDisableLogSync);
 }
 
+- (void)androidClearConfiguration:(RCTPromiseResolveBlock)resolve
+                           reject:(RCTPromiseRejectBlock)reject
+{
+  TRACKER_SYNC_REJECT_ANDROID_ONLY(androidClearConfiguration);
+}
+
 - (void)androidLog:(NSString *)level
                tag:(NSString *)tag
            message:(NSString *)message

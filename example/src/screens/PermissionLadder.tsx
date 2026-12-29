@@ -694,6 +694,15 @@ export function PermissionLadder() {
             )
           : null}
 
+        {/* Not a rung: no app can read this switch, so there is no state to show. */}
+        {Platform.OS === 'android' ? (
+          <ActionButton
+            title="Autostart / background settings"
+            glyph="⚙️"
+            onPress={() => void tracking.openOemBackgroundSettings()}
+          />
+        ) : null}
+
         <Divider />
 
         {/* Precise Location, which is not a rung: the user sets it independently of the tier, so it

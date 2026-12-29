@@ -306,6 +306,12 @@ const android = {
    *  `openBatteryOptimizationSettings()` on `false`. */
   requestBatteryOptimizationExemption: (): Promise<boolean> =>
     TrackerNative.androidRequestBatteryOptimizationExemption(),
+  /** Opens the phone maker's own autostart / background screen (Xiaomi, OPPO, vivo, Huawei,
+   *  Samsung and others). Resolves `false` when nothing opened — no known screen on this device,
+   *  or the ROM refused it — so fall back to `Tracker.permissions.openAppSettings()`. The switch
+   *  behind it cannot be read or changed by any app: remember yourself whether you have asked. */
+  openOemBackgroundSettings: (): Promise<boolean> =>
+    TrackerNative.androidOpenOemBackgroundSettings(),
   /** Remote wake, for a high-priority FCM data message — call it from your FCM background
    *  handler. Needs no `ready()`; safe in a cold process. Forces a fix and an upload if the
    *  service is alive, restarts it if a session is open with no service, restarts capture if the

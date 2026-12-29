@@ -5,6 +5,7 @@
 // sync surface lives in a distinct module (com.field360.traker.sync) and a distinct TurboModule.
 package com.fieldtrack360.tracker
 
+import com.field360.traker.sync.AuthExpiredPolicy
 import com.field360.traker.sync.LogLevel
 import com.field360.traker.sync.LogRecord
 import com.field360.traker.sync.LogSyncConfig
@@ -76,6 +77,10 @@ object SyncMappers {
       // syncLogs: the SDK default is TRUE, so configure() derives a log channel unless this says
       // otherwise. Omitted here means omitted from the builder, which keeps that default.
       if (a.has("syncLogs")) b.syncLogs(a.getBoolean("syncLogs"))
+      // persistConfig: the SDK default is TRUE — an encrypted copy of this config, headers included,
+      // is kept on the device. Omitted here keeps that default.
+      if (a.has("persistConfig")) b.persistConfig(a.getBoolean("persistConfig"))
+      if (a.has("onAuthExpired")) b.onAuthExpired(authExpiredPolicy(a.getString("onAuthExpired")))
       // timeouts: partial objects are supported, so each leg falls back to the SDK's own default
       // rather than to a number written here.
       a.optJSONObject("timeouts")?.let { t ->
@@ -88,6 +93,14 @@ object SyncMappers {
       }
     }
     return b.buildUnchecked()
+  }
+
+  // Throws on an unrecognised value -> invalidConfig. Falling back to the default instead would turn
+  // a typo into the destructive policy, which clears the unsent queue.
+  private fun authExpiredPolicy(value: String): AuthExpiredPolicy = when (value) {
+    "stopTrackingAndClear" -> AuthExpiredPolicy.STOP_TRACKING_AND_CLEAR
+    "pauseUploadsKeepTracking" -> AuthExpiredPolicy.PAUSE_UPLOADS_KEEP_TRACKING
+    else -> throw IllegalArgumentException("unknown onAuthExpired: $value")
   }
 
   // One extraParams JSON value -> the plain Kotlin value the SDK takes (`Map<String, Any>` of
@@ -132,10 +145,11 @@ object SyncMappers {
       is SyncQueue.Result.AuthExpired -> putString("kind", "authExpired")
       // Forbidden (HTTP 403) is ANDROID-ONLY — the iOS SDK has no such case — and crosses as its
       // own "forbidden" kind rather than being folded onto "authExpired". The two demand opposite
-      // reactions: AuthExpired (401) tears the session down (tracking stopped, queue cleared,
-      // config forgotten), while Forbidden keeps tracking running and every row queued and only
-      // halts the retry loop. A host told "authExpired" here would re-login and wipe data to fix
-      // what is a scope or permission problem on the same, still-valid credential.
+      // reactions: AuthExpired (401) by default tears the session down (tracking stopped, queue
+      // cleared, config forgotten — see SyncConfig.onAuthExpired), while Forbidden keeps tracking
+      // running and every row queued and only halts the retry loop. A host told "authExpired" here
+      // would re-login and wipe data to fix what is a scope or permission problem on the same,
+      // still-valid credential.
       // Retry.retryAfterMs is NOT surfaced: the SDK acts on it itself (TrackerSync.rescheduleAfter),
       // so it is not a decision the host makes.
       is SyncQueue.Result.Forbidden -> putString("kind", "forbidden")

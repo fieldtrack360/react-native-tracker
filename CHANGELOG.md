@@ -9,6 +9,55 @@ Entries cover the **published plugin** only — the `example/` app is not part o
 changes are not listed. Each release also pins the native SDKs it is built against; those pins are
 listed because upgrading the plugin upgrades them.
 
+## [1.0.22] — 2026-12-29
+
+Pinned native SDKs: iOS **1.0.8** (`c8a0025`) · Android **1.0.12**
+
+The Android pin moves. Code that builds against `1.0.21` still builds, but **two things need a look**:
+
+- **Call `TrackerSync.android.clearConfiguration()` when a user signs out.** The Android SDK now keeps
+  an encrypted copy of your sync config, `headers` included, on the device by default.
+- **If you removed WorkManager's initializer from your manifest, your `Application` must implement
+  `Configuration.Provider`.** The README said it was not needed. That was wrong: a scheduled job can
+  crash the app at launch without it. See Android setup, step 3.
+
+### Changed
+
+- Native SDK pin: Android `1.0.11-alpha02` → `1.0.12`.
+- **Android: the sync config is stored, encrypted (on by default).** Uploads now continue when Android
+  kills the app and tracking comes back by itself. Set `android.persistConfig: false` to keep the
+  credential off disk.
+- **Android: phones without Google Play services now track.** With `providerType: 'fused'`, `start()`
+  captures from Android's own providers and reports a `diagnostic`, where it used to return
+  `playServicesUnavailable`. Set `android.providerFallback: false` for the old behaviour.
+- **Android: `getCurrentLocation()` can return the last known fix**, at most 2 minutes old, when no
+  fresh one arrives in time. Check `timeMs` where the position must be current.
+- **Android: `ready()` can wait up to 5 seconds** when the stored licence verdict is revoked or expired,
+  to ask whether it has been renewed. Every other `ready()` is unchanged.
+- **Android: a 401 applies only to the credential it rejected.** If `configure()` replaced it while the
+  upload was in flight, the upload is retried with the new one.
+- **Android: `TrackerLaunch.ready(context)` creates the SDK on the calling thread**, so the SDK can
+  initialise WorkManager in time for a host that is missing `Configuration.Provider`.
+
+### Added
+
+- **Android: `TrackerSync.android.clearConfiguration()`** — forgets the sync config and deletes the
+  stored copy. Tracking and queued rows are untouched.
+- **Android: `SyncConfig.android.persistConfig`** and **`SyncConfig.android.onAuthExpired`**
+  (`'stopTrackingAndClear'`, the default, or `'pauseUploadsKeepTracking'`).
+- **Android: `android.providerFallback`**, and `'platformFused'` in `LocationProviderType`.
+- **Android: `Tracker.android.openOemBackgroundSettings()`** — opens the phone maker's autostart screen;
+  resolves `false` when nothing opened.
+
+### Fixed
+
+- **Android: a batch of fixes delivered late is kept.** Fixes the phone held back while it slept were
+  dropped after 60 s, which drew a straight line across the drive.
+- **Android: a session killed mid-drive resumes at the driving cadence** instead of about one point a
+  minute.
+- **Android: road snapping works in release builds.** R8 had removed the OSRM call.
+- **Android: a renewed licence works again** without reinstalling the app.
+
 ## [1.0.21] — 2026-12-17
 
 Pinned native SDKs: iOS **1.0.8** (`c8a0025`) · Android **1.0.11-alpha02**

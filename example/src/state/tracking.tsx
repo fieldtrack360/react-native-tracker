@@ -159,11 +159,11 @@ const BATTERY_POLL_MS = 4_000;
 /// both reads use the same bound and the warning stays honest.
 const DUMP_PAGE_SIZE = 5000;
 
-/// The configuration a restart replays. Only the url and the auto-sync flag: the bearer token is a
-/// credential and MMKV here is not encrypted, so a restored configuration goes out unauthenticated
-/// and a server that requires the header answers 401 — which tears the uploader down and clears
-/// this key, exactly as a stale token would. A host that wants the token to survive a restart
-/// should put it in the Keychain/Keystore, not here.
+/// The configuration a restart replays. Never the bearer token: it is a credential and MMKV here is
+/// not encrypted. Only the fact that there WAS one is kept, and such a configuration is not
+/// replayed — sent without its token it would draw a 401, which by default stops tracking and
+/// deletes every unsent row. The tester enters the token again. (On Android the SDK keeps its own
+/// encrypted copy for uploads while the app is closed: `android.persistConfig`.)
 const SYNC_CONFIG_KEY = 'sync.configuration';
 const syncStorage = createMMKV();
 
@@ -223,6 +223,9 @@ type TrackingContextValue = {
   requestNotification: () => Promise<boolean | 'unavailable'>;
   shouldStopAsking: (attempts: number) => Promise<boolean>;
   openAppSettings: () => Promise<boolean>;
+  /** Android: the phone maker's autostart screen, or the app's own settings page where there is
+   *  none. */
+  openOemBackgroundSettings: () => Promise<void>;
 
   shareCaptureLog: () => Promise<void>;
   clearCaptureLog: () => void;
@@ -240,6 +243,8 @@ export type SyncOptions = {
   url: string;
   bearerToken?: string;
   autoSync: boolean;
+  /** Android `onAuthExpired: 'pauseUploadsKeepTracking'`. */
+  keepTrackingOn401: boolean;
 };
 
 /// The three `LocationPowerSaveMode`s that cost a screen-off session its route — the same set the
@@ -1201,6 +1206,14 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const openOemBackgroundSettings = useCallback(async () => {
+    const opened = await Tracker.android.openOemBackgroundSettings();
+    note('OEM', `openOemBackgroundSettings -> ${opened}`);
+    if (!opened) {
+      await Tracker.permissions.openAppSettings();
+    }
+  }, [note]);
+
   // MARK: - The capture log
 
   const shareCaptureLog = useCallback(async () => {
@@ -1339,7 +1352,12 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
         // The two network gates are NOT unified: "any connectivity" and "unmetered only" are
         // different policies, so each sits in its own platform namespace and neither is collapsed.
         ios: { requiresNetworkConnectivity: true },
-        android: { requiresUnmeteredNetwork: false },
+        android: {
+          requiresUnmeteredNetwork: false,
+          onAuthExpired: options.keepTrackingOn401
+            ? 'pauseUploadsKeepTracking'
+            : 'stopTrackingAndClear',
+        },
       };
       try {
         await TrackerSync.configure(config);
@@ -1351,7 +1369,12 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
       syncConfiguration.current = options;
       syncStorage.set(
         SYNC_CONFIG_KEY,
-        JSON.stringify({ url: options.url, autoSync: options.autoSync })
+        JSON.stringify({
+          url: options.url,
+          autoSync: options.autoSync,
+          keepTrackingOn401: options.keepTrackingOn401,
+          needsToken: options.bearerToken !== undefined,
+        })
       );
       setConfiguredSyncEndpoint(options.url);
       note(
@@ -1388,10 +1411,20 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
     }
     let restored: SyncOptions | undefined;
     try {
-      const parsed = JSON.parse(saved) as Partial<SyncOptions>;
+      const parsed = JSON.parse(saved) as Partial<SyncOptions> & {
+        needsToken?: boolean;
+      };
+      if (parsed.needsToken) {
+        note('SYNC', 'not restored — enter the token and press Configure');
+        return;
+      }
       restored =
         typeof parsed.url === 'string' && parsed.url !== ''
-          ? { url: parsed.url, autoSync: parsed.autoSync !== false }
+          ? {
+              url: parsed.url,
+              autoSync: parsed.autoSync !== false,
+              keepTrackingOn401: parsed.keepTrackingOn401 === true,
+            }
           : undefined;
     } catch {
       restored = undefined;
@@ -1451,6 +1484,7 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
       requestNotification,
       shouldStopAsking,
       openAppSettings,
+      openOemBackgroundSettings,
       shareCaptureLog,
       clearCaptureLog,
       dumpSession,
@@ -1470,6 +1504,7 @@ export function TrackingProvider({ children }: { children: ReactNode }) {
       log,
       note,
       openAppSettings,
+      openOemBackgroundSettings,
       refresh,
       refreshPermissions,
       requestActivityRecognition,

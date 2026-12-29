@@ -69,6 +69,16 @@ export type SyncConfig = {
      *
      *  Android only. iOS has no session-log channel. */
     syncLogs?: boolean;
+    /** Keep an ENCRYPTED copy of this config, `headers` included, on the device so uploads carry on
+     *  after Android kills the app. Default TRUE (Android SDK 1.0.12) — omitting it does NOT mean
+     *  off. A live `configure()` always replaces the copy; a 401, a 403 and
+     *  `TrackerSync.android.clearConfiguration()` delete it. Call that at sign-out.
+     *  Set `false` if a credential must not reach disk in any form. */
+    persistConfig?: boolean;
+    /** What a 401 does. `stopTrackingAndClear` (the default) ends the session, deletes the unsent
+     *  rows and forgets the config. `pauseUploadsKeepTracking` only stops uploading; the rows go
+     *  out after the next `configure()`. Android SDK 1.0.12. */
+    onAuthExpired?: 'stopTrackingAndClear' | 'pauseUploadsKeepTracking';
     /** Permit an `http://` url. Default false. Android blocks cleartext from API 28, so without
      *  this an `http://` endpoint is accepted here and then fails at runtime as an ordinary network
      *  error — retried forever, on battery, with nothing in the logs naming the cause. Loopback
@@ -92,10 +102,11 @@ export type SyncResult =
   | { kind: 'retry'; reason: string }
   | { kind: 'authExpired' }
   // ANDROID ONLY (HTTP 403). Deliberately NOT folded onto `authExpired`, because the two demand
-  // opposite reactions: `authExpired` (401) is a teardown — Android stops tracking and clears the
-  // queue — while `forbidden` keeps tracking running and every row queued, and only halts the
-  // retry loop. The recovery is `configure()` with a credential that may write this resource, not
-  // a re-login. The iOS SDK has no such case, so this kind never arrives there.
+  // opposite reactions: `authExpired` (401) is by default a teardown — Android stops tracking and
+  // clears the queue, unless `android.onAuthExpired` says to pause — while `forbidden` keeps
+  // tracking running and every row queued, and only halts the retry loop. The recovery is
+  // `configure()` with a credential that may write this resource, not a re-login. The iOS SDK has
+  // no such case, so this kind never arrives there.
   | { kind: 'forbidden' };
 
 // ── Session logs — ANDROID ONLY, Android SDK 1.0.10 ──────────────────────────────
